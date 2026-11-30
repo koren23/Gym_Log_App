@@ -12,7 +12,7 @@ import '../../models/workout_day_def.dart';
 import '../../providers/analysis_providers.dart';
 import '../../providers/local_history_providers.dart';
 import '../../providers/settings_providers.dart';
-import '../../providers/sheet_data_providers.dart';
+import '../../providers/xp_providers.dart';
 import '../analysis/stats_engine.dart';
 import '../analysis/xp_engine.dart';
 
@@ -136,13 +136,16 @@ class WidgetPalette {
 WidgetPalette widgetPaletteFor(AppColors c) {
   final isDark =
       ThemeData.estimateBrightnessForColor(c.background) == Brightness.dark;
+  // Light themes get a dark shade of their own background hue on the home
+  // screen — still recognizably the same theme, just a darker version.
+  final background = isDark
+      ? c.background
+      : withLightness(c.background, kWidgetDarkLightness);
   return WidgetPalette(
-    background: c.background,
-    surface: isDark
-        ? lightenColor(c.background, 0.08)
-        : Color.lerp(c.background, Colors.white, 0.45)!,
-    text: isDark ? const Color(0xFFF1F1F1) : const Color(0xFF2E2E2E),
-    textMuted: isDark ? const Color(0xFFB4B4B4) : const Color(0xFF6B6B6B),
+    background: background,
+    surface: lightenColor(background, 0.08),
+    text: const Color(0xFFF1F1F1),
+    textMuted: const Color(0xFFB4B4B4),
     accent: c.logWorkoutHero,
     button: c.logWorkoutHero,
     button2: c.dashboardButtons,
@@ -214,17 +217,10 @@ final nextWorkoutDayProvider = Provider<WorkoutDayDef?>((ref) {
 final widgetStatsProvider = Provider<WidgetStatsSnapshot?>((ref) {
   final visits = ref.watch(localVisitsProvider).value;
   if (visits == null) return null;
-  final bodyWeightEntries = ref.watch(bodyWeightEntriesProvider);
   final entries = buildHistoryEntries(visits);
-  final realEntries = entries.where((e) => !e.isSynthetic).toList();
-  final xp = computeXp(
-    realEntries: realEntries,
-    prHistory: prsByExercise(realEntries),
-    bodyWeightEntries: bodyWeightEntries,
-  );
   return computeWidgetStats(
     entries.map((e) => e.date).toList(),
-    league: xpTierFor(xp),
+    league: ref.watch(xpProvider)?.tier,
     nextWorkout: ref.watch(nextWorkoutDayProvider)?.label ?? '',
   );
 });

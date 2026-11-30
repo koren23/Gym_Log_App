@@ -53,16 +53,34 @@ void main() {
   });
 
   group('widgetPaletteFor', () {
-    test('light themes get dark text, dark themes get light text', () {
+    test('the widget is always dark with light text, on every theme', () {
       for (final preset in kAppThemePresets) {
         final palette = widgetPaletteFor(preset.colors);
-        final bgIsDark =
-            ThemeData.estimateBrightnessForColor(preset.colors.background) ==
-            Brightness.dark;
-        final textIsDark =
-            ThemeData.estimateBrightnessForColor(palette.text) ==
-            Brightness.dark;
-        expect(textIsDark, !bgIsDark, reason: preset.name);
+        expect(
+          ThemeData.estimateBrightnessForColor(palette.background),
+          Brightness.dark,
+          reason: preset.name,
+        );
+        expect(
+          ThemeData.estimateBrightnessForColor(palette.text),
+          Brightness.light,
+          reason: preset.name,
+        );
+      }
+    });
+
+    test('light themes become a darker shade of their own hue', () {
+      for (final preset in kAppThemePresets) {
+        final bg = preset.colors.background;
+        final palette = widgetPaletteFor(preset.colors);
+        if (ThemeData.estimateBrightnessForColor(bg) == Brightness.dark) {
+          expect(palette.background, bg, reason: preset.name);
+          continue;
+        }
+        final before = HSLColor.fromColor(bg);
+        final after = HSLColor.fromColor(palette.background);
+        expect(after.lightness, lessThan(before.lightness), reason: preset.name);
+        expect(after.hue, closeTo(before.hue, 5), reason: preset.name);
       }
     });
 
@@ -71,7 +89,6 @@ void main() {
 
       expect(palette.button, AppColors.kDefaultLogWorkoutHero);
       expect(palette.button2, AppColors.kDefaultDashboardButtons);
-      expect(palette.background, AppColors.kDefaultBackground);
     });
   });
 }

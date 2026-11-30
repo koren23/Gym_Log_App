@@ -16,6 +16,22 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.0.0',
+    date: '2026-11-30',
+    changes: [
+      'Leagues now have stakes: each finished week without a workout costs '
+          'XP (30, then 45, then 60 if you keep missing), and you can drop a '
+          'league. One workout a week always earns more than you could lose, '
+          'and only weeks from this update on count.',
+      'Stats: the League card warns when this week has no workout yet, '
+          'showing what you\'ll lose on Monday and whether you\'d be demoted.',
+      'Notifications: a happy one when you\'re promoted, a sad one when '
+          'you\'re demoted, and a Sunday-evening "last chance" reminder when '
+          'the week is still empty.',
+      'Widget: on light themes it now uses a darker version of the theme.',
+    ],
+  ),
+  ChangelogEntry(
     version: '4.8.0',
     date: '2026-11-27',
     changes: [

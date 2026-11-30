@@ -6,10 +6,17 @@ import 'volume.dart';
 /// XP is fully recomputed from existing history on every load — never
 /// persisted to the sheet, consistent with every other derived stat in
 /// this app, and trivially correct after a retroactive log edit.
+///
+/// With [decaySince] set, finished weeks without a workout since then cost
+/// XP (see [missedWeekPenalty]); [visitDates] (all visits, Sheets-only ones
+/// included) decides which weeks count as worked out. Never below 0.
 int computeXp({
   required List<HistoryEntry> realEntries,
   required PrsByExercise prHistory,
   List<BodyWeightEntry> bodyWeightEntries = const [],
+  List<DateTime>? visitDates,
+  DateTime? decaySince,
+  DateTime? now,
 }) {
   final totalRealVisits = realEntries.length;
   var totalSetsLoggedAllTime = 0;
@@ -19,12 +26,83 @@ int computeXp({
     }
   }
 
-  return 10 * totalRealVisits +
+  final gains =
+      10 * totalRealVisits +
       2 * totalSetsLoggedAllTime +
       25 * prHistory.weightPrCount +
       15 * prHistory.volumePrCount +
       bodyWeightPrXp(bodyWeightEntries);
+  if (decaySince == null) return gains;
+  final penalty = missedWeekPenalty(
+    visitDates ?? realEntries.map((e) => e.date).toList(),
+    since: decaySince,
+    now: now,
+  );
+  return gains - penalty < 0 ? 0 : gains - penalty;
 }
+
+/// XP lost for the Nth missed week in a row: 30, 45, then 60 each. Kept
+/// well below what a single workout earns (10 + 2/set, ~40-60), so one
+/// session a week always more than covers the loss.
+int missedWeekCost(int consecutiveMisses) => switch (consecutiveMisses) {
+  <= 1 => 30,
+  2 => 45,
+  _ => 60,
+};
+
+/// Total XP lost to finished Mon–Sun weeks with no visit, counted from the
+/// week *after* [since]'s (the install week is free) up to, not including,
+/// the current week. A workout resets the escalation.
+int missedWeekPenalty(
+  List<DateTime> visitDates, {
+  required DateTime since,
+  DateTime? now,
+}) {
+  final visitedMondays = visitDates.map(mondayOf).toSet();
+  final currentMonday = mondayOf(now ?? DateTime.now());
+  var week = _nextMonday(mondayOf(since));
+  var streakOfMisses = 0;
+  var total = 0;
+  while (week.isBefore(currentMonday)) {
+    if (visitedMondays.contains(week)) {
+      streakOfMisses = 0;
+    } else {
+      streakOfMisses++;
+      total += missedWeekCost(streakOfMisses);
+    }
+    week = _nextMonday(week);
+  }
+  return total;
+}
+
+/// XP that will be lost at the next Monday if the current week stays
+/// empty — 0 if this week already has a visit, or it's the install week.
+int xpAtRiskThisWeek(
+  List<DateTime> visitDates, {
+  required DateTime since,
+  DateTime? now,
+}) {
+  final today = now ?? DateTime.now();
+  final currentMonday = mondayOf(today);
+  if (!currentMonday.isAfter(mondayOf(since))) return 0;
+  final visitedMondays = visitDates.map(mondayOf).toSet();
+  if (visitedMondays.contains(currentMonday)) return 0;
+  // How many weeks in a row (before this one, since the install week)
+  // were already missed — this week would extend that run.
+  var misses = 1;
+  var week = _previousMonday(currentMonday);
+  while (week.isAfter(mondayOf(since)) && !visitedMondays.contains(week)) {
+    misses++;
+    week = _previousMonday(week);
+  }
+  return missedWeekCost(misses);
+}
+
+DateTime _nextMonday(DateTime monday) =>
+    DateTime(monday.year, monday.month, monday.day + 7);
+
+DateTime _previousMonday(DateTime monday) =>
+    DateTime(monday.year, monday.month, monday.day - 7);
 
 /// XP for all-time body-weight PRs: `+20` for each new all-time low or
 /// high, walked chronologically. The first entry ever logged only seeds

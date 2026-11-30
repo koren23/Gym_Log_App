@@ -37,6 +37,10 @@ class AppSettingsService {
       'dismissed_suggestion_signatures_v1';
   static const _kRecentSuggestions = 'recent_suggestions_v1';
   static const _kTemporaryDayIds = 'temporary_day_ids_v1';
+  static const _kXpDecaySince = 'xp_decay_since_v1';
+  static const _kLastLeagueName = 'last_league_name_v1';
+  static const _kAskedNotificationPermission =
+      'asked_notification_permission_v1';
   static const _kPendingSuggestions = 'pending_suggestions_v1';
 
   /// How long a shown suggestion stays "recent" for cooldown/variety
@@ -233,6 +237,32 @@ class AppSettingsService {
 
   Future<void> setTemporaryDayIds(Set<String> ids) =>
       _prefs.setStringList(_kTemporaryDayIds, ids.toList());
+
+  /// When missed-week XP loss started counting — the first time this is
+  /// read (i.e. the v5.0.0 install), never moved afterward, so old gaps in
+  /// history are never charged retroactively.
+  DateTime get xpDecaySince {
+    final stored = DateTime.tryParse(_prefs.getString(_kXpDecaySince) ?? '');
+    if (stored != null) return stored;
+    final now = DateTime.now();
+    _prefs.setString(_kXpDecaySince, now.toIso8601String());
+    return now;
+  }
+
+  /// The league last seen by the league-change notifier — null before the
+  /// first check, which then stores silently instead of notifying.
+  String? get lastLeagueName => _prefs.getString(_kLastLeagueName);
+
+  Future<void> setLastLeagueName(String name) =>
+      _prefs.setString(_kLastLeagueName, name);
+
+  /// Whether the Android 13+ notification permission prompt was already
+  /// shown once — never re-prompted after that.
+  bool get hasAskedNotificationPermission =>
+      _prefs.getBool(_kAskedNotificationPermission) ?? false;
+
+  Future<void> setHasAskedNotificationPermission() =>
+      _prefs.setBool(_kAskedNotificationPermission, true);
 
   /// Suggestions actually shown to the user recently — drives per-kind
   /// cooldown/variety in [AnalysisEngine.analyze] (`recentlySuggestedKinds`)

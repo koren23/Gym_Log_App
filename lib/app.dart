@@ -16,6 +16,7 @@ import 'screens/log_workout/log_workout_screen.dart';
 import 'screens/onboarding/sign_in_screen.dart';
 import 'screens/root/main_shell.dart';
 import 'services/db/default_exercise_data_seeder.dart';
+import 'services/notifications/notification_service.dart';
 import 'services/widget/home_widget_service.dart';
 import 'widgets/profile_info_prompt.dart';
 
@@ -28,6 +29,8 @@ class GymTrackerApp extends ConsumerWidget {
     // streak numbers in sync with every visit mutation, with no changes
     // needed at any of those call sites (see homeWidgetSyncProvider).
     ref.watch(homeWidgetSyncProvider);
+    // Same lifetime: league-change notifications + the Sunday XP warning.
+    ref.watch(leagueWatcherProvider);
     final colors = ref.watch(appColorsProvider);
     // Both light and dark theme presets share this one ThemeData — brightness
     // and text/icon tones are derived from the preset's own background color

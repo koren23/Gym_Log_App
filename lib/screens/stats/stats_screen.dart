@@ -13,6 +13,7 @@ import '../../providers/analysis_providers.dart';
 import '../../providers/local_history_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/sheet_data_providers.dart';
+import '../../providers/xp_providers.dart';
 import '../../services/analysis/muscle_balance.dart';
 import '../../services/analysis/stats_engine.dart';
 import '../../services/analysis/xp_engine.dart';
@@ -90,16 +91,12 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     final bodyWeightEntries = ref.watch(bodyWeightEntriesProvider);
     final theme = Theme.of(context);
 
-    final prs = prsByExercise(realEntries);
     final visitDates = realEntries.map((e) => e.date).toList();
     final allVisitDates = buildHistoryEntries(
       visits,
     ).map((e) => e.date).toList();
-    final xp = computeXp(
-      realEntries: realEntries,
-      prHistory: prs,
-      bodyWeightEntries: bodyWeightEntries,
-    );
+    final xpState = ref.watch(xpProvider);
+    final xp = xpState?.xp ?? 0;
     final tier = xpTierFor(xp);
     final tierProgress = xpTierProgress(xp);
 
@@ -255,7 +252,12 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                 color: theme.colorScheme.primary,
               ),
               const SizedBox(height: 4),
-              _LeagueBarLabels(xp: xp, tier: tier),
+              _LeagueBarLabels(
+                xp: xp,
+                tier: tier,
+                atRisk: xpState?.atRiskThisWeek ?? 0,
+                demotionTo: xpState?.demotionAtRisk,
+              ),
             ],
           ),
           if (dayRatings.isNotEmpty)
@@ -686,10 +688,21 @@ class _MuscleBalanceLegend extends StatelessWidget {
 /// Start/end XP under the League card's bar, so it reads as "this league's
 /// span" rather than an overall total.
 class _LeagueBarLabels extends StatelessWidget {
-  const _LeagueBarLabels({required this.xp, required this.tier});
+  const _LeagueBarLabels({
+    required this.xp,
+    required this.tier,
+    this.atRisk = 0,
+    this.demotionTo,
+  });
 
   final int xp;
   final XpTier tier;
+
+  /// XP lost next Monday if this week stays empty (0 = safe).
+  final int atRisk;
+
+  /// League that loss would drop to, if any.
+  final XpTier? demotionTo;
 
   @override
   Widget build(BuildContext context) {
@@ -718,6 +731,28 @@ class _LeagueBarLabels extends StatelessWidget {
               '${_xpFormat.format(next.minXp - xp)} XP to ${next.name}',
               textAlign: TextAlign.center,
               style: small?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        if (atRisk > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '⚠️ No workout this week: −$atRisk XP on Monday'
+              '${demotionTo == null ? '' : ' · drops you to ${demotionTo!.icon} ${demotionTo!.name}'}',
+              textAlign: TextAlign.center,
+              style: small?.copyWith(
+                color: theme.colorScheme.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '✅ This week is safe',
+              textAlign: TextAlign.center,
+              style: small,
             ),
           ),
         Padding(
@@ -758,6 +793,17 @@ void _showLeagueLadder(BuildContext context, int xp) {
               Text(
                 'You have ${_xpFormat.format(xp)} XP',
                 style: theme.textTheme.bodyMedium,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
+                child: Text(
+                  'Earn XP by working out and hitting PRs. Each week without '
+                  'a workout costs 30+ XP, and you can drop a league.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
               ),
               const SizedBox(height: 8),
               Flexible(
