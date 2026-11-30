@@ -94,7 +94,8 @@ class NotificationService {
       scheduledDate: tz.TZDateTime.from(sundayEvening, tz.UTC),
       title: '⏳ Last chance this week',
       body:
-          'Work out today or lose ${state.atRiskThisWeek} XP tomorrow'
+          '${state.week.count == 0 ? 'Work out today or lose' : "You're ${state.week.usual - state.week.count} short of your usual workouts — train today or lose"} '
+          '${state.atRiskThisWeek} XP tomorrow'
           '${demotion == null ? '' : ' and drop to ${demotion.icon} ${demotion.name}'}.',
       notificationDetails: _details,
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,

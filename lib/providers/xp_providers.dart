@@ -7,16 +7,18 @@ import 'local_history_providers.dart';
 import 'settings_providers.dart';
 import 'sheet_data_providers.dart';
 
-/// Current XP plus what this week puts at stake — the one place XP is
-/// computed, so the Stats tab, the widget and league notifications always
-/// agree.
+/// Current XP plus where this week stands — the one place XP is computed,
+/// so the Stats tab, the widget and league notifications always agree.
 class XpState {
-  const XpState({required this.xp, required this.atRiskThisWeek});
+  const XpState({required this.xp, required this.week});
 
   final int xp;
 
-  /// XP lost at next Monday if this week stays workout-free (0 if safe).
-  final int atRiskThisWeek;
+  /// This (unfinished) week: workouts so far, your usual, XP at stake.
+  final WeekStatus week;
+
+  /// XP lost at next Monday if nothing more is logged this week (0 = safe).
+  int get atRiskThisWeek => week.atRisk;
 
   XpTier get tier => xpTierFor(xp);
 
@@ -45,6 +47,6 @@ final xpProvider = Provider<XpState?>((ref) {
       visitDates: visitDates,
       decaySince: since,
     ),
-    atRiskThisWeek: xpAtRiskThisWeek(visitDates, since: since),
+    week: currentWeekStatus(visitDates, since: since),
   );
 });

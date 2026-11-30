@@ -255,7 +255,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
               _LeagueBarLabels(
                 xp: xp,
                 tier: tier,
-                atRisk: xpState?.atRiskThisWeek ?? 0,
+                week: xpState?.week,
                 demotionTo: xpState?.demotionAtRisk,
               ),
             ],
@@ -691,15 +691,15 @@ class _LeagueBarLabels extends StatelessWidget {
   const _LeagueBarLabels({
     required this.xp,
     required this.tier,
-    this.atRisk = 0,
+    this.week,
     this.demotionTo,
   });
 
   final int xp;
   final XpTier tier;
 
-  /// XP lost next Monday if this week stays empty (0 = safe).
-  final int atRisk;
+  /// This week so far — workouts, your usual, XP at stake.
+  final WeekStatus? week;
 
   /// League that loss would drop to, if any.
   final XpTier? demotionTo;
@@ -733,26 +733,18 @@ class _LeagueBarLabels extends StatelessWidget {
               style: small?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-        if (atRisk > 0)
+        if (week != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              '⚠️ No workout this week: −$atRisk XP on Monday'
-              '${demotionTo == null ? '' : ' · drops you to ${demotionTo!.icon} ${demotionTo!.name}'}',
+              _weekLine(week!, demotionTo),
               textAlign: TextAlign.center,
-              style: small?.copyWith(
-                color: theme.colorScheme.error,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              '✅ This week is safe',
-              textAlign: TextAlign.center,
-              style: small,
+              style: week!.atRisk > 0
+                  ? small?.copyWith(
+                      color: theme.colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : small,
             ),
           ),
         Padding(
@@ -766,6 +758,26 @@ class _LeagueBarLabels extends StatelessWidget {
       ],
     );
   }
+}
+
+/// One line on how this week is going and what it means for XP on Monday.
+String _weekLine(WeekStatus week, XpTier? demotionTo) {
+  final soFar = '${week.count}/${week.usual} workouts this week';
+  if (week.isFreeWeek) {
+    return '$soFar · XP gains and losses start next week';
+  }
+  final demotion = demotionTo == null
+      ? ''
+      : ' · drops you to ${demotionTo.icon} ${demotionTo.name}';
+  if (week.count == 0) {
+    return '⚠️ No workout this week: −${week.atRisk} XP on Monday$demotion';
+  }
+  if (week.atRisk > 0) {
+    final more = week.usual - week.count;
+    return '⚠️ $soFar: −${week.atRisk} XP on Monday unless you do '
+        '$more more$demotion';
+  }
+  return '✅ $soFar: +$kUsualWeekBonus XP on Monday';
 }
 
 /// Clash-Royale-style ladder of every league, top tier first, with the
@@ -797,8 +809,10 @@ void _showLeagueLadder(BuildContext context, int xp) {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
                 child: Text(
-                  'Earn XP by working out and hitting PRs. Each week without '
-                  'a workout costs 30+ XP, and you can drop a league.',
+                  'Earn XP for every workout, PRs, beating your recent numbers, '
+                  'keeping your streak and hitting your usual workouts per '
+                  'week. Lose XP for missed weeks, short weeks and clearly '
+                  'weaker sessions — enough to drop a league.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.outline,

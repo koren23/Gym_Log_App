@@ -16,6 +16,21 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.1.0',
+    date: '2026-11-30',
+    changes: [
+      'XP now also rewards keeping your streak (+10 a week) and hitting your '
+          'usual number of workouts a week (+20), and beating an exercise\'s '
+          'recent numbers (+8).',
+      'XP can also be lost for a week with fewer workouts than usual (−10 '
+          'per missing workout, max −20) and for an exercise clearly weaker '
+          'than its recent numbers (−5, only past a 10% drop). Gains are '
+          'always easier to get than losses.',
+      'Stats: the League card shows this week\'s workouts against your '
+          'usual and what Monday will bring.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.0.0',
     date: '2026-11-30',
     changes: [

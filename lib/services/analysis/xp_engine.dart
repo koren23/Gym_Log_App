@@ -7,9 +7,17 @@ import 'volume.dart';
 /// persisted to the sheet, consistent with every other derived stat in
 /// this app, and trivially correct after a retroactive log edit.
 ///
-/// With [decaySince] set, finished weeks without a workout since then cost
-/// XP (see [missedWeekPenalty]); [visitDates] (all visits, Sheets-only ones
-/// included) decides which weeks count as worked out. Never below 0.
+/// Always earned: +10 per visit, +2 per set, PR bonuses, body-weight PRs.
+///
+/// With [decaySince] set (the v5.0.0 install date), these also count — but
+/// only from then on, never retroactively:
+/// * weekly results ([weeklyXp]): keeping the streak and hitting your usual
+///   number of workouts earn XP; a missed week or a short week costs XP;
+/// * exercise trends ([exerciseTrendXp]): beating an exercise's recent
+///   average earns XP, falling clearly below it costs XP.
+/// Gains are always easier to get than losses, and the total never drops
+/// below 0. [visitDates] (all visits, Sheets-only ones included) decides
+/// which weeks count as worked out.
 int computeXp({
   required List<HistoryEntry> realEntries,
   required PrsByExercise prHistory,
@@ -26,20 +34,30 @@ int computeXp({
     }
   }
 
-  final gains =
+  final base =
       10 * totalRealVisits +
       2 * totalSetsLoggedAllTime +
       25 * prHistory.weightPrCount +
       15 * prHistory.volumePrCount +
       bodyWeightPrXp(bodyWeightEntries);
-  if (decaySince == null) return gains;
-  final penalty = missedWeekPenalty(
-    visitDates ?? realEntries.map((e) => e.date).toList(),
-    since: decaySince,
-    now: now,
-  );
-  return gains - penalty < 0 ? 0 : gains - penalty;
+  if (decaySince == null) return base;
+  final total =
+      base +
+      weeklyXp(
+        visitDates ?? realEntries.map((e) => e.date).toList(),
+        since: decaySince,
+        now: now,
+      ) +
+      exerciseTrendXp(realEntries, since: decaySince);
+  return total < 0 ? 0 : total;
 }
+
+/// +20 for a finished week with at least your usual number of workouts.
+const int kUsualWeekBonus = 20;
+
+/// +10 for a finished week that keeps the weekly streak alive (it and the
+/// week before both had a workout).
+const int kStreakKeptBonus = 10;
 
 /// XP lost for the Nth missed week in a row: 30, 45, then 60 each. Kept
 /// well below what a single workout earns (10 + 2/set, ~40-60), so one
@@ -50,52 +68,171 @@ int missedWeekCost(int consecutiveMisses) => switch (consecutiveMisses) {
   _ => 60,
 };
 
-/// Total XP lost to finished Mon–Sun weeks with no visit, counted from the
-/// week *after* [since]'s (the install week is free) up to, not including,
-/// the current week. A workout resets the escalation.
-int missedWeekPenalty(
+/// XP lost for a week that had workouts, but [missing] fewer than usual:
+/// 10 per missing workout, capped at 20 — always less than a missed week.
+int shortWeekCost(int missing) =>
+    missing <= 0 ? 0 : (10 * missing).clamp(0, 20);
+
+Map<DateTime, int> _countsByMonday(List<DateTime> visitDates) {
+  final counts = <DateTime, int>{};
+  for (final d in visitDates) {
+    final m = mondayOf(d);
+    counts[m] = (counts[m] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/// How many workouts a week you "usually" do before [monday]: the rounded
+/// average over up to the 8 previous weeks (never earlier than your first
+/// logged week), clamped to 1..7. 1 with no earlier history.
+int usualWorkoutsPerWeek(List<DateTime> visitDates, DateTime monday) =>
+    _usualFor(_countsByMonday(visitDates), mondayOf(monday));
+
+int _usualFor(Map<DateTime, int> counts, DateTime monday) {
+  if (counts.isEmpty) return 1;
+  final firstMonday = counts.keys.reduce((a, b) => a.isBefore(b) ? a : b);
+  var weeks = 0;
+  var total = 0;
+  var week = _previousMonday(monday);
+  while (weeks < 8 && !week.isBefore(firstMonday)) {
+    weeks++;
+    total += counts[week] ?? 0;
+    week = _previousMonday(week);
+  }
+  if (weeks == 0) return 1;
+  return (total / weeks).round().clamp(1, 7);
+}
+
+/// Net XP from every finished Mon–Sun week after [since]'s week (the
+/// install week is free), up to — not including — the current week:
+/// * no workout: −30 / −45 / −60 for consecutive misses ([missedWeekCost]);
+/// * fewer than usual: −10 per missing workout, max −20 ([shortWeekCost]);
+/// * usual amount or more: +20 ([kUsualWeekBonus]);
+/// * streak kept (this week and the previous one both trained): +10.
+int weeklyXp(
   List<DateTime> visitDates, {
   required DateTime since,
   DateTime? now,
 }) {
-  final visitedMondays = visitDates.map(mondayOf).toSet();
+  final counts = _countsByMonday(visitDates);
   final currentMonday = mondayOf(now ?? DateTime.now());
   var week = _nextMonday(mondayOf(since));
-  var streakOfMisses = 0;
+  var misses = 0;
   var total = 0;
   while (week.isBefore(currentMonday)) {
-    if (visitedMondays.contains(week)) {
-      streakOfMisses = 0;
+    final count = counts[week] ?? 0;
+    if (count == 0) {
+      misses++;
+      total -= missedWeekCost(misses);
     } else {
-      streakOfMisses++;
-      total += missedWeekCost(streakOfMisses);
+      misses = 0;
+      final usual = _usualFor(counts, week);
+      total += count >= usual
+          ? kUsualWeekBonus
+          : -shortWeekCost(usual - count);
+      if ((counts[_previousMonday(week)] ?? 0) > 0) total += kStreakKeptBonus;
     }
     week = _nextMonday(week);
   }
   return total;
 }
 
-/// XP that will be lost at the next Monday if the current week stays
-/// empty — 0 if this week already has a visit, or it's the install week.
-int xpAtRiskThisWeek(
+/// Where the current (unfinished) week stands.
+class WeekStatus {
+  const WeekStatus({
+    required this.count,
+    required this.usual,
+    required this.atRisk,
+    this.isFreeWeek = false,
+  });
+
+  /// The install week: nothing is gained or lost for it.
+  final bool isFreeWeek;
+
+  /// Workouts logged so far this week.
+  final int count;
+
+  /// Your usual number per week ([usualWorkoutsPerWeek]).
+  final int usual;
+
+  /// XP lost at next Monday if nothing more is logged (0 if safe, and
+  /// always 0 during the install week).
+  final int atRisk;
+}
+
+WeekStatus currentWeekStatus(
   List<DateTime> visitDates, {
   required DateTime since,
   DateTime? now,
 }) {
-  final today = now ?? DateTime.now();
-  final currentMonday = mondayOf(today);
-  if (!currentMonday.isAfter(mondayOf(since))) return 0;
-  final visitedMondays = visitDates.map(mondayOf).toSet();
-  if (visitedMondays.contains(currentMonday)) return 0;
-  // How many weeks in a row (before this one, since the install week)
-  // were already missed — this week would extend that run.
+  final counts = _countsByMonday(visitDates);
+  final currentMonday = mondayOf(now ?? DateTime.now());
+  final count = counts[currentMonday] ?? 0;
+  final usual = _usualFor(counts, currentMonday);
+  if (!currentMonday.isAfter(mondayOf(since))) {
+    return WeekStatus(
+      count: count,
+      usual: usual,
+      atRisk: 0,
+      isFreeWeek: true,
+    );
+  }
+  if (count > 0) {
+    return WeekStatus(
+      count: count,
+      usual: usual,
+      atRisk: shortWeekCost(usual - count),
+    );
+  }
+  // This week would extend any run of already-missed weeks.
   var misses = 1;
   var week = _previousMonday(currentMonday);
-  while (week.isAfter(mondayOf(since)) && !visitedMondays.contains(week)) {
+  while (week.isAfter(mondayOf(since)) && (counts[week] ?? 0) == 0) {
     misses++;
     week = _previousMonday(week);
   }
-  return missedWeekCost(misses);
+  return WeekStatus(count: 0, usual: usual, atRisk: missedWeekCost(misses));
+}
+
+/// +8 when an exercise beats its recent average volume by more than 2%.
+const int kImprovedExerciseXp = 8;
+
+/// −5 when an exercise falls more than 10% below its recent average.
+const int kRegressedExerciseXp = -5;
+
+/// Net XP from exercise trends on real visits from [since] on: each logged
+/// exercise (with exact per-set weights and reps) is compared to the
+/// average volume of its previous (up to) 3 sessions. Improving is easier
+/// and worth more (+8 past +2%) than regressing (−5 past −10%), so normal
+/// day-to-day variation never costs anything. Earlier sessions still count
+/// as the baseline.
+int exerciseTrendXp(List<HistoryEntry> realEntries, {required DateTime since}) {
+  final sinceDay = DateTime(since.year, since.month, since.day);
+  final ascending = [...realEntries]..sort((a, b) => a.date.compareTo(b.date));
+  final history = <String, List<double>>{};
+  var total = 0;
+  for (final entry in ascending) {
+    for (final range in entry.metaRow.exercises) {
+      final result = instanceVolumeDetailed(range);
+      if (result == null || result.method != VolumeMethod.exact) continue;
+      if (result.volume <= 0) continue;
+      final key = range.exerciseName.trim().toLowerCase();
+      final previous = history.putIfAbsent(key, () => []);
+      if (previous.isNotEmpty && !entry.date.isBefore(sinceDay)) {
+        final window = previous.length > 3
+            ? previous.sublist(previous.length - 3)
+            : previous;
+        final avg = window.reduce((a, b) => a + b) / window.length;
+        if (result.volume > avg * 1.02) {
+          total += kImprovedExerciseXp;
+        } else if (result.volume < avg * 0.90) {
+          total += kRegressedExerciseXp;
+        }
+      }
+      previous.add(result.volume);
+    }
+  }
+  return total;
 }
 
 DateTime _nextMonday(DateTime monday) =>
