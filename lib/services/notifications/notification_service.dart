@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -21,6 +22,10 @@ class NotificationService {
   static const _leagueChangeId = 1;
   static const _weekWarningId = 2;
 
+  /// `res/drawable/ic_stat_gym.xml` — a one-color silhouette, since Android
+  /// draws only a small icon's alpha channel.
+  static const _smallIcon = 'ic_stat_gym';
+
   static bool get _supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -29,6 +34,8 @@ class NotificationService {
       'league',
       'League updates',
       channelDescription: 'Promotions, demotions and XP warnings',
+      icon: _smallIcon,
+      color: Color(0xFF347D46), // the app icon's green
       importance: Importance.high,
       priority: Priority.high,
     ),
@@ -41,7 +48,7 @@ class NotificationService {
     try {
       await _plugin.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings(_smallIcon),
         ),
       );
       if (!_settings.hasAskedNotificationPermission) {

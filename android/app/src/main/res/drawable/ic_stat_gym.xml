@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification small icon: the app icon's dumbbell. Android only uses the
+     alpha channel of a small icon, so it must be a one-color silhouette. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Bar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8,10.8h8v2.4h-8z" />
+    <!-- Inner plates -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.6,5h1.4a1,1 0 0 1 1,1v12a1,1 0 0 1 -1,1h-1.4a1,1 0 0 1 -1,-1v-12a1,1 0 0 1 1,-1zM17,5h1.4a1,1 0 0 1 1,1v12a1,1 0 0 1 -1,1h-1.4a1,1 0 0 1 -1,-1v-12a1,1 0 0 1 1,-1z" />
+    <!-- Outer plates -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.7,7h0.4a0.8,0.8 0 0 1 0.8,0.8v8.4a0.8,0.8 0 0 1 -0.8,0.8h-0.4a0.8,0.8 0 0 1 -0.8,-0.8v-8.4a0.8,0.8 0 0 1 0.8,-0.8zM20.9,7h0.4a0.8,0.8 0 0 1 0.8,0.8v8.4a0.8,0.8 0 0 1 -0.8,0.8h-0.4a0.8,0.8 0 0 1 -0.8,-0.8v-8.4a0.8,0.8 0 0 1 0.8,-0.8z" />
+    <!-- End caps -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M0,10.8h1.3v2.4h-1.3zM22.7,10.8h1.3v2.4h-1.3z" />
+</vector>

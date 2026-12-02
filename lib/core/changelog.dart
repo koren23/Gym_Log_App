@@ -16,6 +16,14 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.1.1',
+    date: '2026-12-02',
+    changes: [
+      "Notifications: the top-left icon is now the app's dumbbell instead "
+          'of a blank square.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.1.0',
     date: '2026-11-30',
     changes: [
