@@ -5,7 +5,6 @@ import '../services/analysis/xp_engine.dart';
 import 'analysis_providers.dart';
 import 'local_history_providers.dart';
 import 'settings_providers.dart';
-import 'sheet_data_providers.dart';
 
 /// Current XP plus where this week stands — the one place XP is computed,
 /// so the Stats tab, the widget and league notifications always agree.
@@ -33,8 +32,11 @@ class XpState {
 
 final xpProvider = Provider<XpState?>((ref) {
   final visits = ref.watch(localVisitsProvider).value;
-  if (visits == null) return null;
-  final bodyWeightEntries = ref.watch(bodyWeightEntriesProvider);
+  // Never publish a partial total: XP computed before the body-weight log
+  // loads is too low, which read as a demotion and then a promotion (with
+  // notifications) on every app open.
+  final bodyWeightEntries = ref.watch(localBodyWeightProvider).value;
+  if (visits == null || bodyWeightEntries == null) return null;
   final since = ref.watch(appSettingsServiceProvider).xpDecaySince;
   final entries = buildHistoryEntries(visits);
   final realEntries = entries.where((e) => !e.isSynthetic).toList();

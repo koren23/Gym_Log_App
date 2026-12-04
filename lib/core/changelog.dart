@@ -16,6 +16,14 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.1.2',
+    date: '2026-12-04',
+    changes: [
+      'Fixed promotion and demotion notifications repeating every time the '
+          'app was opened. You now get one only when your league changes.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.1.1',
     date: '2026-12-02',
     changes: [
