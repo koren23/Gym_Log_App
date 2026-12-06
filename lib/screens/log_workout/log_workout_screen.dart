@@ -33,11 +33,25 @@ import 'add_new_exercise_dialog.dart';
 import 'last_workout_insight_screen.dart';
 import 'rating_screen.dart';
 
+/// Which day the screen opens on. A draft with real work in it keeps its
+/// own day, so an unfinished workout is never changed. A draft that is only
+/// "a day was tapped" doesn't count — otherwise one stray tap on a day would
+/// override the widget's "Next" workout forever. With no [initialDay] (opened
+/// from inside the app) the draft's day is used, as always.
+WorkoutDayDef? resolveStartDay({
+  required WorkoutDayDef? draftDay,
+  required bool draftHasWork,
+  required WorkoutDayDef? initialDay,
+}) {
+  if (draftHasWork) return draftDay ?? initialDay;
+  return initialDay ?? draftDay;
+}
+
 class LogWorkoutScreen extends ConsumerStatefulWidget {
   const LogWorkoutScreen({super.key, this.initialDay});
 
-  /// Preselected day (e.g. the widget's "Next" workout). A restored draft's
-  /// own day always wins, so an unfinished workout is never overwritten.
+  /// Preselected day (e.g. the widget's "Next" workout), unless a restored
+  /// draft has real work in it — see [resolveStartDay].
   final WorkoutDayDef? initialDay;
 
   @override
@@ -85,7 +99,14 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
   void initState() {
     super.initState();
     _restoreDraft();
-    _selectedDay ??= widget.initialDay;
+    final draftDay = _selectedDay;
+    _selectedDay = resolveStartDay(
+      draftDay: draftDay,
+      draftHasWork: _draftHasWork,
+      initialDay: widget.initialDay,
+    );
+    // A stale day-only draft (e.g. Arms) gets replaced by the widget's day.
+    if (_selectedDay != draftDay) _saveDraft();
     _refreshCompletionSnapshot();
   }
 
@@ -114,6 +135,13 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
       _saveDraft();
     });
   }
+
+  /// Whether the (restored) draft holds actual work — not just a chosen day.
+  bool get _draftHasWork =>
+      _checked.isNotEmpty ||
+      _addedExercises.isNotEmpty ||
+      _drafts.isNotEmpty ||
+      _noteController.text.trim().isNotEmpty;
 
   void _restoreDraft() {
     final raw = ref.read(appSettingsServiceProvider).workoutDraftJson;

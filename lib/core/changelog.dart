@@ -16,6 +16,15 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.1.3',
+    date: '2026-12-06',
+    changes: [
+      "Widget: Log Workout now always opens on the day shown as \"Next\", "
+          'even if you had tapped a different day on the Log Workout screen '
+          'earlier. A workout you actually started still keeps its own day.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.1.2',
     date: '2026-12-04',
     changes: [
