@@ -290,6 +290,21 @@ List<double> previousActualWeights({
   required List<MetaRow> visits,
   required String exerciseName,
   DateTime? beforeDate,
+}) =>
+    previousLoggedSets(
+      visits: visits,
+      exerciseName: exerciseName,
+      beforeDate: beforeDate,
+    )?.actualWeights ??
+    const [];
+
+/// The whole logged entry (per-set weights and reps) behind
+/// [previousActualWeights] — same visit, same filters. Null when the
+/// exercise has no usable previous visit.
+LoggedExerciseRepRange? previousLoggedSets({
+  required List<MetaRow> visits,
+  required String exerciseName,
+  DateTime? beforeDate,
 }) {
   final entries = buildHistoryEntries(visits)
       .where((e) => !e.isSynthetic)
@@ -301,12 +316,11 @@ List<double> previousActualWeights({
         ),
       )
       .toList();
-  if (entries.isEmpty) return const [];
+  if (entries.isEmpty) return null;
   final latest = entries.first; // buildHistoryEntries is already most-recent-first
-  final loggedRange = latest.metaRow.exercises.firstWhere(
+  return latest.metaRow.exercises.firstWhere(
     (ex) => ex.exerciseName.toLowerCase() == exerciseName.toLowerCase(),
   );
-  return loggedRange.actualWeights;
 }
 
 /// Resolves a [HistoryEntry.muscleGroups] / [MetaRow.muscleGroups] list

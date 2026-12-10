@@ -16,6 +16,16 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.2.0',
+    date: '2026-12-10',
+    changes: [
+      'Log Workout: each set now shows last time\'s weight and reps right '
+          'under its fields.',
+      '"Workout so far" now lists an exercise as soon as you tick it, with a '
+          'pencil until every set is filled and a green check after.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.1.3',
     date: '2026-12-06',
     changes: [

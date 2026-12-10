@@ -93,6 +93,9 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
   /// presentational and can't mask an incomplete exercise at publish time.
   final Set<String> _completedSnapshot = {};
 
+  /// Exercises whose set editor is open in "Workout so far".
+  final Set<String> _expandedInSummary = {};
+
   Timer? _saveDraftDebounce;
 
   @override
@@ -371,6 +374,7 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
       _addedExercises.clear();
       _pinnedSuggestionName = null;
       _completedSnapshot.clear();
+      _expandedInSummary.clear();
       _noteController.clear();
       _searchController.clear();
       _searchQuery = '';
@@ -606,33 +610,24 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
     return fresh;
   }
 
-  /// Reorders only the *completed* exercises (shown in the "Workout so
-  /// far" summary) relative to each other, leaving not-yet-completed
-  /// checked exercises pinned at their existing spots in [_checked].
+  /// Reorders the "Workout so far" summary, which lists every checked
+  /// exercise, so this is the order of [_checked] itself.
   void _reorderCompleted(int oldIndex, int newIndex) {
-    final completedSet = Set<String>.of(_completedSnapshot);
-    final completedNames = _checked.where(completedSet.contains).toList();
+    final names = _summaryNames;
     if (newIndex > oldIndex) newIndex -= 1;
-    final moved = completedNames.removeAt(oldIndex);
-    completedNames.insert(newIndex, moved);
-
-    final reordered = <String>[];
-    var i = 0;
-    for (final name in _checked) {
-      if (completedSet.contains(name)) {
-        reordered.add(completedNames[i]);
-        i++;
-      } else {
-        reordered.add(name);
-      }
-    }
+    final moved = names.removeAt(oldIndex);
+    names.insert(newIndex, moved);
     setState(() {
       _checked
-        ..clear()
-        ..addAll(reordered);
+        ..removeWhere(names.contains)
+        ..insertAll(0, names);
     });
     _saveDraft();
   }
+
+  /// Every exercise being logged — finished or only just started.
+  List<String> get _summaryNames =>
+      _checked.where(_drafts.containsKey).toList();
 
   ExerciseDraft _draftFor(Exercise exercise) => _drafts.putIfAbsent(exercise.name, () {
     final defaults = ref.read(workoutDefaultsProvider);
@@ -729,7 +724,7 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
     final suggestedExercise = suggestedNextName == null
         ? null
         : _findByName(availableExercises, suggestedNextName);
-    final completedNames = _checked.where(_completedSnapshot.contains).toList();
+    final summaryNames = _summaryNames;
 
     // Computed once per build (not per tile) — the trend stripe on each
     // ExerciseTile. Reuses analyzeExercises, the same batch analysis entry
@@ -811,12 +806,25 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
                     ),
                   ),
                 ),
-                if (day != null && completedNames.isNotEmpty)
+                if (day != null && summaryNames.isNotEmpty)
                   SliverToBoxAdapter(
                     key: const ValueKey('sliver_completed_summary'),
                     child: _CompletedSummary(
-                      names: completedNames,
+                      names: summaryNames,
                       drafts: _drafts,
+                      completed: _completedSnapshot,
+                      expanded: _expandedInSummary,
+                      onToggleExpanded: (name) => setState(() {
+                        if (!_expandedInSummary.remove(name)) {
+                          _expandedInSummary.add(name);
+                        }
+                      }),
+                      previousFor: (name) => visits == null
+                          ? null
+                          : previousLoggedSets(
+                              visits: visits,
+                              exerciseName: name,
+                            ),
                       onReorder: _reorderCompleted,
                       onChanged: () {
                         setState(() {});
@@ -1142,6 +1150,13 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
           key: GlobalObjectKey(exercise.name),
           draft: _draftFor(exercise),
           previousWeights: _previousWeightsFor(exercise.name, visits),
+          previous: previousLoggedSets(
+            visits: visits,
+            exerciseName: exercise.name,
+          ),
+          editorShownAbove:
+              _expandedInSummary.contains(exercise.name) &&
+              _checked.contains(exercise.name),
           trend: trendByName[exercise.name] ?? TileTrend.unknown,
           selected: _checked.contains(exercise.name),
           onToggle: (v) {
@@ -1333,13 +1348,17 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
   }
 }
 
-/// "Workout so far": a live, reorderable summary of exercises that are
-/// fully filled in, shown at the top of the page so the final result is
+/// "Workout so far": a live, reorderable summary of every exercise being
+/// logged (finished or just started), shown at the top of the page so the final result is
 /// visible without scrolling through the muscle-grouped checklist below.
 class _CompletedSummary extends StatelessWidget {
   const _CompletedSummary({
     required this.names,
     required this.drafts,
+    required this.completed,
+    required this.expanded,
+    required this.onToggleExpanded,
+    required this.previousFor,
     required this.onReorder,
     required this.onChanged,
     this.onFocusLost,
@@ -1348,6 +1367,10 @@ class _CompletedSummary extends StatelessWidget {
 
   final List<String> names;
   final Map<String, ExerciseDraft> drafts;
+  final Set<String> completed;
+  final Set<String> expanded;
+  final void Function(String name) onToggleExpanded;
+  final LoggedExerciseRepRange? Function(String name) previousFor;
   final void Function(int oldIndex, int newIndex) onReorder;
   final VoidCallback onChanged;
   final VoidCallback? onFocusLost;
@@ -1386,6 +1409,12 @@ class _CompletedSummary extends StatelessWidget {
                   index: i,
                   name: names[i],
                   draft: drafts[names[i]]!,
+                  isComplete: completed.contains(names[i]),
+                  expanded: expanded.contains(names[i]),
+                  onToggleExpanded: () => onToggleExpanded(names[i]),
+                  previous: expanded.contains(names[i])
+                      ? previousFor(names[i])
+                      : null,
                   onChanged: onChanged,
                   onFocusLost: onFocusLost,
                   onRemove: onRemove == null ? null : () => onRemove!(names[i]),
@@ -1404,10 +1433,19 @@ class _CompletedRow extends StatefulWidget {
     required this.index,
     required this.name,
     required this.draft,
+    required this.isComplete,
+    required this.expanded,
+    required this.onToggleExpanded,
+    required this.previous,
     required this.onChanged,
     this.onFocusLost,
     this.onRemove,
   });
+
+  final bool isComplete;
+  final bool expanded;
+  final VoidCallback onToggleExpanded;
+  final LoggedExerciseRepRange? previous;
 
   final int index;
   final String name;
@@ -1421,8 +1459,6 @@ class _CompletedRow extends StatefulWidget {
 }
 
 class _CompletedRowState extends State<_CompletedRow> {
-  bool _expanded = false;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1450,7 +1486,7 @@ class _CompletedRowState extends State<_CompletedRow> {
           children: [
             InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => setState(() => _expanded = !_expanded),
+              onTap: widget.onToggleExpanded,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
@@ -1464,10 +1500,12 @@ class _CompletedRowState extends State<_CompletedRow> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Icon(
-                      Icons.check_circle,
+                    Icon(
+                      widget.isComplete
+                          ? Icons.check_circle
+                          : Icons.edit_outlined,
                       size: 18,
-                      color: Colors.green,
+                      color: widget.isComplete ? Colors.green : Colors.orange,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -1485,7 +1523,7 @@ class _CompletedRowState extends State<_CompletedRow> {
                       ),
                     ),
                     Icon(
-                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      widget.expanded ? Icons.expand_less : Icons.expand_more,
                       size: 20,
                       color: theme.colorScheme.outline,
                     ),
@@ -1502,10 +1540,11 @@ class _CompletedRowState extends State<_CompletedRow> {
                 ),
               ),
             ),
-            if (_expanded)
+            if (widget.expanded)
               Padding(
                 padding: const EdgeInsets.only(left: 26, bottom: 8),
                 child: SetsEditor(
+                  previous: widget.previous,
                   draft: draft,
                   onChanged: widget.onChanged,
                   onFocusLost: widget.onFocusLost,
@@ -1518,17 +1557,16 @@ class _CompletedRowState extends State<_CompletedRow> {
   }
 }
 
-/// The "Workout so far" summary line for one completed exercise, e.g.
-/// "50.0kg×8, 55.0kg×6". A set can read as `null` here even though the
-/// exercise as a whole is "complete" (`_completedSnapshot` only refreshes on
-/// field blur — see [_LogWorkoutScreenState._handleFieldBlur] — so clearing
-/// a focused weight field mid-edit can rebuild this row before that
-/// refresh catches up); rendered as `?` rather than force-unwrapped so that
-/// momentary state doesn't crash the row.
+/// The "Workout so far" summary line for one exercise, e.g.
+/// "50.0kg×8, 55.0kg×6". A set with nothing entered reads "–"; one with reps
+/// but no weight yet reads "?×6".
 String completedRowSetsSummary(ExerciseDraft draft) => [
   for (var i = 0; i < draft.setWeights.length; i++)
-    '${draft.setWeights[i] == null ? '?' : formatExerciseValue(draft.exercise.unit, draft.setWeights[i]!, customLabel: draft.exercise.customUnitLabel)}×'
-        '${draft.setApproxReps[i] ? '~' : ''}${draft.repsFor(i)}',
+    if (draft.setWeights[i] == null && draft.setReps[i] == null)
+      '–'
+    else
+      '${draft.setWeights[i] == null ? '?' : formatExerciseValue(draft.exercise.unit, draft.setWeights[i]!, customLabel: draft.exercise.customUnitLabel)}×'
+          '${draft.setApproxReps[i] ? '~' : ''}${draft.repsFor(i)}',
 ].join(', ');
 
 const Map<WorkoutDay, List<Color>> _kDayColors = {

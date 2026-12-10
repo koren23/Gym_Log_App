@@ -6,6 +6,7 @@ import '../core/analysis/tile_trend.dart';
 import '../core/constants/semantic_colors.dart';
 import '../core/constants/sheet_layout.dart';
 import '../core/utils/exercise_value_format.dart';
+import '../models/year_sheet_data.dart';
 import '../models/analysis_result.dart';
 import '../models/exercise.dart';
 import '../models/exercise_unit.dart';
@@ -359,6 +360,8 @@ class ExerciseTile extends ConsumerWidget {
     required this.onMachineVariantChosen,
     this.onFocusLost,
     this.previousWeights = const [],
+    this.previous,
+    this.editorShownAbove = false,
     this.trend = TileTrend.unknown,
   });
 
@@ -388,6 +391,13 @@ class ExerciseTile extends ConsumerWidget {
   /// lifted last time, set by set, before entering today's weights. Empty
   /// when there's no eligible history yet.
   final List<double> previousWeights;
+
+  /// Last time's per-set weights and reps, shown under each set's fields.
+  final LoggedExerciseRepRange? previous;
+
+  /// True while this exercise's set fields are open in "Workout so far" —
+  /// they share controllers and focus nodes, so only one may be on screen.
+  final bool editorShownAbove;
 
   /// Recent improving/stuck/steady classification for this exercise, shown
   /// as a colored left-border stripe. [TileTrend.unknown] (new exercise, or
@@ -462,10 +472,16 @@ class ExerciseTile extends ConsumerWidget {
               value: selected,
               onChanged: (v) => onToggle(v ?? false),
             ),
-            if (selected)
+            if (selected && editorShownAbove)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text('Editing above, in "Workout so far"'),
+              )
+            else if (selected)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: SetsEditor(
+                  previous: previous,
                   draft: draft,
                   onChanged: onChanged,
                   onFocusLost: onFocusLost,
@@ -523,11 +539,15 @@ class SetsEditor extends StatelessWidget {
     required this.draft,
     required this.onChanged,
     this.onFocusLost,
+    this.previous,
   });
 
   final ExerciseDraft draft;
   final VoidCallback onChanged;
   final VoidCallback? onFocusLost;
+
+  /// Last time's sets, shown as "Last: …" under the matching set's fields.
+  final LoggedExerciseRepRange? previous;
 
   @override
   Widget build(BuildContext context) {
@@ -572,6 +592,15 @@ class SetsEditor extends StatelessWidget {
                 draft: draft,
                 onChanged: onChanged,
                 onFocusLost: onFocusLost,
+                previousWeight: i < (previous?.actualWeights.length ?? 0)
+                    ? previous!.actualWeights[i]
+                    : null,
+                previousReps: i < (previous?.actualReps.length ?? 0)
+                    ? previous!.actualReps[i]
+                    : null,
+                previousApprox:
+                    i < (previous?.approxReps.length ?? 0) &&
+                    previous!.approxReps[i],
               ),
           ],
         ),
@@ -595,7 +624,14 @@ class _SetEditorRow extends StatefulWidget {
     required this.draft,
     required this.onChanged,
     this.onFocusLost,
+    this.previousWeight,
+    this.previousReps,
+    this.previousApprox = false,
   });
+
+  final double? previousWeight;
+  final int? previousReps;
+  final bool previousApprox;
 
   final int setIndex;
   final ExerciseDraft draft;
@@ -694,6 +730,9 @@ class _SetEditorRowState extends State<_SetEditorRow> {
                   labelText:
                       'Set ${i + 1} (${draft.exercise.unit.labelSuffix(customLabel: draft.exercise.customUnitLabel)})',
                   isDense: true,
+                  helperText: widget.previousWeight == null
+                      ? null
+                      : 'Last: ${formatExerciseValue(draft.exercise.unit, widget.previousWeight!, customLabel: draft.exercise.customUnitLabel)}',
                 ),
                 onChanged: (text) {
                   draft.setWeights[i] = double.tryParse(text);
@@ -725,6 +764,9 @@ class _SetEditorRowState extends State<_SetEditorRow> {
                   decoration: InputDecoration(
                     labelText: 'Reps',
                     isDense: true,
+                    helperText: widget.previousReps == null
+                        ? null
+                        : 'Last: ${widget.previousApprox ? '~' : ''}${widget.previousReps}',
                     hintText: '${draft.repsFor(i)}',
                     suffixIcon: draft.hasSuggestedTarget(i)
                         ? const Tooltip(
