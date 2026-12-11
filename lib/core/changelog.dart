@@ -16,6 +16,15 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.2.1',
+    date: '2026-12-11',
+    changes: [
+      'Weeks now run Sunday to Saturday: workouts, streaks and weekly XP are '
+          'counted that way, and last week\'s XP is settled on Sunday.',
+      'The "last chance" reminder moved from Sunday to Saturday evening.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.2.0',
     date: '2026-12-10',
     changes: [

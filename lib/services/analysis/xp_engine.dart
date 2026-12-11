@@ -73,10 +73,10 @@ int missedWeekCost(int consecutiveMisses) => switch (consecutiveMisses) {
 int shortWeekCost(int missing) =>
     missing <= 0 ? 0 : (10 * missing).clamp(0, 20);
 
-Map<DateTime, int> _countsByMonday(List<DateTime> visitDates) {
+Map<DateTime, int> _countsByWeek(List<DateTime> visitDates) {
   final counts = <DateTime, int>{};
   for (final d in visitDates) {
-    final m = mondayOf(d);
+    final m = weekStartOf(d);
     counts[m] = (counts[m] ?? 0) + 1;
   }
   return counts;
@@ -86,24 +86,24 @@ Map<DateTime, int> _countsByMonday(List<DateTime> visitDates) {
 /// average over up to the 8 previous weeks (never earlier than your first
 /// logged week), clamped to 1..7. 1 with no earlier history.
 int usualWorkoutsPerWeek(List<DateTime> visitDates, DateTime monday) =>
-    _usualFor(_countsByMonday(visitDates), mondayOf(monday));
+    _usualFor(_countsByWeek(visitDates), weekStartOf(monday));
 
 int _usualFor(Map<DateTime, int> counts, DateTime monday) {
   if (counts.isEmpty) return 1;
-  final firstMonday = counts.keys.reduce((a, b) => a.isBefore(b) ? a : b);
+  final firstWeek = counts.keys.reduce((a, b) => a.isBefore(b) ? a : b);
   var weeks = 0;
   var total = 0;
-  var week = _previousMonday(monday);
-  while (weeks < 8 && !week.isBefore(firstMonday)) {
+  var week = _previousWeek(monday);
+  while (weeks < 8 && !week.isBefore(firstWeek)) {
     weeks++;
     total += counts[week] ?? 0;
-    week = _previousMonday(week);
+    week = _previousWeek(week);
   }
   if (weeks == 0) return 1;
   return (total / weeks).round().clamp(1, 7);
 }
 
-/// Net XP from every finished Mon–Sun week after [since]'s week (the
+/// Net XP from every finished Sun–Sat week after [since]'s week (the
 /// install week is free), up to — not including — the current week:
 /// * no workout: −30 / −45 / −60 for consecutive misses ([missedWeekCost]);
 /// * fewer than usual: −10 per missing workout, max −20 ([shortWeekCost]);
@@ -114,12 +114,12 @@ int weeklyXp(
   required DateTime since,
   DateTime? now,
 }) {
-  final counts = _countsByMonday(visitDates);
-  final currentMonday = mondayOf(now ?? DateTime.now());
-  var week = _nextMonday(mondayOf(since));
+  final counts = _countsByWeek(visitDates);
+  final currentWeek = weekStartOf(now ?? DateTime.now());
+  var week = _nextWeek(weekStartOf(since));
   var misses = 0;
   var total = 0;
-  while (week.isBefore(currentMonday)) {
+  while (week.isBefore(currentWeek)) {
     final count = counts[week] ?? 0;
     if (count == 0) {
       misses++;
@@ -130,9 +130,9 @@ int weeklyXp(
       total += count >= usual
           ? kUsualWeekBonus
           : -shortWeekCost(usual - count);
-      if ((counts[_previousMonday(week)] ?? 0) > 0) total += kStreakKeptBonus;
+      if ((counts[_previousWeek(week)] ?? 0) > 0) total += kStreakKeptBonus;
     }
-    week = _nextMonday(week);
+    week = _nextWeek(week);
   }
   return total;
 }
@@ -155,7 +155,7 @@ class WeekStatus {
   /// Your usual number per week ([usualWorkoutsPerWeek]).
   final int usual;
 
-  /// XP lost at next Monday if nothing more is logged (0 if safe, and
+  /// XP lost next Sunday if nothing more is logged (0 if safe, and
   /// always 0 during the install week).
   final int atRisk;
 }
@@ -165,11 +165,11 @@ WeekStatus currentWeekStatus(
   required DateTime since,
   DateTime? now,
 }) {
-  final counts = _countsByMonday(visitDates);
-  final currentMonday = mondayOf(now ?? DateTime.now());
-  final count = counts[currentMonday] ?? 0;
-  final usual = _usualFor(counts, currentMonday);
-  if (!currentMonday.isAfter(mondayOf(since))) {
+  final counts = _countsByWeek(visitDates);
+  final currentWeek = weekStartOf(now ?? DateTime.now());
+  final count = counts[currentWeek] ?? 0;
+  final usual = _usualFor(counts, currentWeek);
+  if (!currentWeek.isAfter(weekStartOf(since))) {
     return WeekStatus(
       count: count,
       usual: usual,
@@ -186,10 +186,10 @@ WeekStatus currentWeekStatus(
   }
   // This week would extend any run of already-missed weeks.
   var misses = 1;
-  var week = _previousMonday(currentMonday);
-  while (week.isAfter(mondayOf(since)) && (counts[week] ?? 0) == 0) {
+  var week = _previousWeek(currentWeek);
+  while (week.isAfter(weekStartOf(since)) && (counts[week] ?? 0) == 0) {
     misses++;
-    week = _previousMonday(week);
+    week = _previousWeek(week);
   }
   return WeekStatus(count: 0, usual: usual, atRisk: missedWeekCost(misses));
 }
@@ -235,10 +235,10 @@ int exerciseTrendXp(List<HistoryEntry> realEntries, {required DateTime since}) {
   return total;
 }
 
-DateTime _nextMonday(DateTime monday) =>
+DateTime _nextWeek(DateTime monday) =>
     DateTime(monday.year, monday.month, monday.day + 7);
 
-DateTime _previousMonday(DateTime monday) =>
+DateTime _previousWeek(DateTime monday) =>
     DateTime(monday.year, monday.month, monday.day - 7);
 
 /// XP for all-time body-weight PRs: `+20` for each new all-time low or

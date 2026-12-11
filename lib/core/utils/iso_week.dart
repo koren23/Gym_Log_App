@@ -40,7 +40,7 @@ DateTime approximateDateForIsoWeek(int isoYear, int isoWeek) {
 DateTime approximateDateForWorkoutDay(int isoYear, int isoWeek, WorkoutDay day) {
   final monday = approximateDateForIsoWeek(isoYear, isoWeek);
   final offsetFromMonday = switch (day) {
-    WorkoutDay.push => 6,
+    WorkoutDay.push => -1,
     WorkoutDay.pull => 1,
     WorkoutDay.legs => 3,
   };

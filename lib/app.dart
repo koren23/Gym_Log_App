@@ -29,7 +29,7 @@ class GymTrackerApp extends ConsumerWidget {
     // streak numbers in sync with every visit mutation, with no changes
     // needed at any of those call sites (see homeWidgetSyncProvider).
     ref.watch(homeWidgetSyncProvider);
-    // Same lifetime: league-change notifications + the Sunday XP warning.
+    // Same lifetime: league-change notifications + the Saturday XP warning.
     ref.watch(leagueWatcherProvider);
     final colors = ref.watch(appColorsProvider);
     // Both light and dark theme presets share this one ThemeData — brightness

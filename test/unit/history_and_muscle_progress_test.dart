@@ -64,7 +64,7 @@ void main() {
 
         expect(
           approximateDateForWorkoutDay(2024, 1, WorkoutDay.push),
-          DateTime.utc(2024, 1, 7),
+          DateTime.utc(2023, 12, 31),
         );
         expect(
           approximateDateForWorkoutDay(2024, 1, WorkoutDay.pull),

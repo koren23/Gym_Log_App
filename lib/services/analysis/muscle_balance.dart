@@ -2,6 +2,7 @@ import '../../core/constants/body_zones.dart';
 import '../../core/constants/muscle_groups.dart';
 import '../../models/exercise.dart';
 import '../../models/history_entry.dart';
+import 'stats_engine.dart';
 import 'volume.dart';
 
 /// Per-muscle total training volume across [realEntries] (app-logged
@@ -131,11 +132,11 @@ Map<BodyZone, double?> zoneImprovementRates({
   required List<HistoryEntry> realEntries,
   required Map<String, Exercise> exercisesByName,
 }) {
-  final byWeek = <(int, int), Map<BodyZone, double>>{};
+  final byWeek = <DateTime, Map<BodyZone, double>>{};
   for (final visit in realEntries) {
     final meta = visit.metaRow;
     if (meta == null) continue;
-    final key = (visit.isoYear, visit.isoWeek);
+    final key = weekStartOf(visit.date);
     final zoneTotals = byWeek.putIfAbsent(key, () => {});
     for (final range in meta.exercises) {
       final exercise = exercisesByName[range.exerciseName.toLowerCase()];
@@ -156,11 +157,7 @@ Map<BodyZone, double?> zoneImprovementRates({
     }
   }
 
-  final weekKeys = byWeek.keys.toList()
-    ..sort((a, b) {
-      final yearCmp = a.$1.compareTo(b.$1);
-      return yearCmp != 0 ? yearCmp : a.$2.compareTo(b.$2);
-    });
+  final weekKeys = byWeek.keys.toList()..sort();
 
   return {
     for (final zone in BodyZone.values)

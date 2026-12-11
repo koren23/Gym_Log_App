@@ -10,7 +10,7 @@ import '../analysis/stats_engine.dart';
 import '../analysis/xp_engine.dart';
 import '../settings/app_settings_service.dart';
 
-/// Local (on-device) notifications for league changes and the Sunday
+/// Local (on-device) notifications for league changes and the Saturday
 /// "last chance" XP warning. A no-op on web and anywhere but Android.
 class NotificationService {
   NotificationService(this._settings);
@@ -79,26 +79,26 @@ class NotificationService {
     );
   }
 
-  /// (Re)schedules this week's Sunday-18:00 warning while the week is still
+  /// (Re)schedules this week's Saturday-18:00 warning while the week is still
   /// workout-free, or cancels it once it's safe.
   Future<void> scheduleWeekWarning(XpState state, {DateTime? now}) async {
     if (!await _ensureReady()) return;
     await _plugin.cancel(id: _weekWarningId);
     if (state.atRiskThisWeek == 0) return;
     final today = now ?? DateTime.now();
-    final monday = mondayOf(today);
-    final sundayEvening = DateTime(
+    final monday = weekStartOf(today);
+    final saturdayEvening = DateTime(
       monday.year,
       monday.month,
       monday.day + 6,
       18,
     );
-    if (!sundayEvening.isAfter(today)) return;
+    if (!saturdayEvening.isAfter(today)) return;
     final demotion = state.demotionAtRisk;
     await _plugin.zonedSchedule(
       id: _weekWarningId,
       // An absolute instant — no timezone-name lookup needed.
-      scheduledDate: tz.TZDateTime.from(sundayEvening, tz.UTC),
+      scheduledDate: tz.TZDateTime.from(saturdayEvening, tz.UTC),
       title: '⏳ Last chance this week',
       body:
           '${state.week.count == 0 ? 'Work out today or lose' : "You're ${state.week.usual - state.week.count} short of your usual workouts — train today or lose"} '
@@ -115,7 +115,7 @@ final notificationServiceProvider = Provider<NotificationService>(
 );
 
 /// Alive for the app's lifetime (watched in `GymTrackerApp`): notifies on
-/// every league change and keeps the Sunday warning in sync with this
+/// every league change and keeps the Saturday warning in sync with this
 /// week's workouts. The first check after install stores the league
 /// silently, so updating the app never fires a notification by itself.
 final leagueWatcherProvider = Provider<void>((ref) {

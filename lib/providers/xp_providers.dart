@@ -16,7 +16,7 @@ class XpState {
   /// This (unfinished) week: workouts so far, your usual, XP at stake.
   final WeekStatus week;
 
-  /// XP lost at next Monday if nothing more is logged this week (0 = safe).
+  /// XP lost next Sunday if nothing more is logged this week (0 = safe).
   int get atRiskThisWeek => week.atRisk;
 
   XpTier get tier => xpTierFor(xp);

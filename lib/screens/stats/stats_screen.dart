@@ -760,7 +760,7 @@ class _LeagueBarLabels extends StatelessWidget {
   }
 }
 
-/// One line on how this week is going and what it means for XP on Monday.
+/// One line on how this week is going and what it means for XP on Sunday.
 String _weekLine(WeekStatus week, XpTier? demotionTo) {
   final soFar = '${week.count}/${week.usual} workouts this week';
   if (week.isFreeWeek) {
@@ -770,14 +770,14 @@ String _weekLine(WeekStatus week, XpTier? demotionTo) {
       ? ''
       : ' · drops you to ${demotionTo.icon} ${demotionTo.name}';
   if (week.count == 0) {
-    return '⚠️ No workout this week: −${week.atRisk} XP on Monday$demotion';
+    return '⚠️ No workout this week: −${week.atRisk} XP on Sunday$demotion';
   }
   if (week.atRisk > 0) {
     final more = week.usual - week.count;
-    return '⚠️ $soFar: −${week.atRisk} XP on Monday unless you do '
+    return '⚠️ $soFar: −${week.atRisk} XP on Sunday unless you do '
         '$more more$demotion';
   }
-  return '✅ $soFar: +$kUsualWeekBonus XP on Monday';
+  return '✅ $soFar: +$kUsualWeekBonus XP on Sunday';
 }
 
 /// Clash-Royale-style ladder of every league, top tier first, with the

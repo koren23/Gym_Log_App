@@ -45,17 +45,25 @@ void main() {
     });
   });
 
+  group('weeks run Sunday to Saturday', () {
+    test('Sunday starts a week and Saturday ends it', () {
+      expect(weekStartOf(DateTime(2024, 1, 7)), DateTime(2024, 1, 7));
+      expect(weekStartOf(DateTime(2024, 1, 13, 23)), DateTime(2024, 1, 7));
+      expect(weekStartOf(DateTime(2024, 1, 14)), DateTime(2024, 1, 14));
+    });
+  });
+
   group('longestStreakRun', () {
-    test('reports the first and last Monday of the run', () {
+    test('reports the first and last week of the run', () {
       final run = longestStreakRun([
-        DateTime(2024, 1, 3), // Wed, week of Mon Jan 1.
-        DateTime(2024, 1, 12), // Fri, week of Mon Jan 8.
+        DateTime(2024, 1, 3), // Wed, week of Sun Dec 31.
+        DateTime(2024, 1, 12), // Fri, week of Sun Jan 7.
         DateTime(2024, 2, 1),
       ])!;
 
       expect(run.weeks, 2);
-      expect(run.firstMonday, DateTime(2024, 1, 1));
-      expect(run.lastMonday, DateTime(2024, 1, 8));
+      expect(run.firstWeek, DateTime(2023, 12, 31));
+      expect(run.lastWeek, DateTime(2024, 1, 7));
     });
 
     test('the most recent run wins a tie', () {
@@ -67,7 +75,7 @@ void main() {
       ])!;
 
       expect(run.weeks, 2);
-      expect(run.lastMonday, DateTime(2024, 3, 11));
+      expect(run.lastWeek, DateTime(2024, 3, 10));
     });
 
     test('is null with no visits', () {

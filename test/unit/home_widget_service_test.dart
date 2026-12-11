@@ -21,7 +21,7 @@ void main() {
       expect(snap.bestStreakEnded, '');
     });
 
-    test('a broken best streak reports the Sunday its missed week ended', () {
+    test('a broken best streak reports the Saturday its missed week ended', () {
       final weekStart = DateTime(2024, 1, 1); // a Monday, long past.
       final visitDates = [
         DateTime.now(),
@@ -34,8 +34,8 @@ void main() {
 
       expect(snap.streakWeeks, 1);
       expect(snap.bestStreakWeeks, 3);
-      // Last streak week starts Mon Jan 15; Jan 22-28 was missed.
-      expect(snap.bestStreakEnded, 'Jan 28, 2024');
+      // Last streak week starts Sun Jan 14; Jan 21-27 was missed.
+      expect(snap.bestStreakEnded, 'Jan 27, 2024');
     });
 
     test('a best streak that reached last week is still ongoing', () {

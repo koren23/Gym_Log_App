@@ -291,21 +291,15 @@ PrsByExercise prsByExercise(List<HistoryEntry> realEntries) {
 /// week, or this week if more recent) that have at least one real visit.
 int currentStreakWeeks(List<DateTime> visitDates) {
   if (visitDates.isEmpty) return 0;
-  final weeks = visitDates.map(_weekKey).toSet();
+  final weeks = visitDates.map(weekStartOf).toSet();
+  final thisWeek = weekStartOf(DateTime.now());
+  // This week may have no visit yet — then count from last week, so a streak
+  // in progress doesn't read as broken until the week is actually over.
+  var cursor = weeks.contains(thisWeek) ? thisWeek : _addDays(thisWeek, -7);
   var streak = 0;
-  var cursor = _weekKey(DateTime.now());
   while (weeks.contains(cursor)) {
     streak++;
-    cursor = _weekBefore(cursor);
-  }
-  if (streak == 0) {
-    // This week has no visit yet — check if last week does, so a streak
-    // in progress doesn't read as broken until the week is actually over.
-    cursor = _weekBefore(_weekKey(DateTime.now()));
-    while (weeks.contains(cursor)) {
-      streak++;
-      cursor = _weekBefore(cursor);
-    }
+    cursor = _addDays(cursor, -7);
   }
   return streak;
 }
@@ -315,25 +309,25 @@ int longestStreakWeeks(List<DateTime> visitDates) =>
     longestStreakRun(visitDates)?.weeks ?? 0;
 
 /// A run of consecutive weeks with at least one visit, identified by the
-/// Monday of its first and last week.
+/// Sunday starting its first and last week.
 class StreakRun {
   const StreakRun({
     required this.weeks,
-    required this.firstMonday,
-    required this.lastMonday,
+    required this.firstWeek,
+    required this.lastWeek,
   });
 
   final int weeks;
-  final DateTime firstMonday;
-  final DateTime lastMonday;
+  final DateTime firstWeek;
+  final DateTime lastWeek;
 }
 
 /// The longest [StreakRun] ever (the most recent one on a tie), or null
-/// with no visits. Works on real Monday dates, so runs crossing New Year
+/// with no visits. Works on real week-start dates, so runs crossing New Year
 /// stay consecutive.
 StreakRun? longestStreakRun(List<DateTime> visitDates) {
   if (visitDates.isEmpty) return null;
-  final mondays = visitDates.map(mondayOf).toSet().toList()..sort();
+  final mondays = visitDates.map(weekStartOf).toSet().toList()..sort();
   StreakRun? best;
   var runStart = mondays.first;
   var runLength = 0;
@@ -348,8 +342,8 @@ StreakRun? longestStreakRun(List<DateTime> visitDates) {
     if (best == null || runLength >= best.weeks) {
       best = StreakRun(
         weeks: runLength,
-        firstMonday: runStart,
-        lastMonday: monday,
+        firstWeek: runStart,
+        lastWeek: monday,
       );
     }
     previous = monday;
@@ -357,9 +351,10 @@ StreakRun? longestStreakRun(List<DateTime> visitDates) {
   return best;
 }
 
-/// Midnight on the Monday of [date]'s week.
-DateTime mondayOf(DateTime date) =>
-    DateTime(date.year, date.month, date.day - (date.weekday - 1));
+/// Midnight on the Sunday starting [date]'s week. Weeks run Sunday to
+/// Saturday everywhere in the app (streaks, XP, reminders).
+DateTime weekStartOf(DateTime date) =>
+    DateTime(date.year, date.month, date.day - date.weekday % 7);
 
 DateTime _addDays(DateTime date, int days) =>
     DateTime(date.year, date.month, date.day + days);
@@ -371,7 +366,7 @@ double consistencyPct(List<DateTime> visitDates, {DateTime? since}) {
   final start = since ?? visitDates.reduce((a, b) => a.isBefore(b) ? a : b);
   final totalWeeks = (DateTime.now().difference(start).inDays / 7).ceil();
   if (totalWeeks <= 0) return 0;
-  final activeWeeks = visitDates.map(_weekKey).toSet().length;
+  final activeWeeks = visitDates.map(weekStartOf).toSet().length;
   return (activeWeeks / totalWeeks * 100).clamp(0, 100);
 }
 
@@ -467,16 +462,3 @@ List<GoalNudge> longTermGoals({
 
 String _formatDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-(int, int) _weekKey(DateTime date) {
-  final monday = date.subtract(Duration(days: date.weekday - 1));
-  final jan1 = DateTime(monday.year, 1, 1);
-  final week = ((monday.difference(jan1).inDays) / 7).floor() + 1;
-  return (monday.year, week);
-}
-
-(int, int) _weekBefore((int, int) key) {
-  final (year, week) = key;
-  if (week > 1) return (year, week - 1);
-  return (year - 1, 52);
-}

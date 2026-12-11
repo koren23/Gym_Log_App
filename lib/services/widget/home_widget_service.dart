@@ -31,7 +31,7 @@ class WidgetStatsSnapshot {
   final int streakWeeks;
   final int bestStreakWeeks;
 
-  /// When the best streak broke — the Sunday closing the first missed
+  /// When the best streak broke — the Saturday closing the first missed
   /// week, e.g. "Mar 16, 2025". Empty while the best streak is still alive.
   final String bestStreakEnded;
 
@@ -88,19 +88,19 @@ WidgetStatsSnapshot computeWidgetStats(
       nextWorkout: nextWorkout,
     );
   }
-  final thisMonday = mondayOf(now ?? DateTime.now());
-  final lastMonday = DateTime(
-    thisMonday.year,
-    thisMonday.month,
-    thisMonday.day - 7,
+  final thisWeek = weekStartOf(now ?? DateTime.now());
+  final lastWeek = DateTime(
+    thisWeek.year,
+    thisWeek.month,
+    thisWeek.day - 7,
   );
   // Same grace rule as currentStreakWeeks: a run that reached last week
   // isn't broken until this week ends empty.
-  final ongoing = !run.lastMonday.isBefore(lastMonday) || run.weeks <= current;
+  final ongoing = !run.lastWeek.isBefore(lastWeek) || run.weeks <= current;
   final brokeOn = DateTime(
-    run.lastMonday.year,
-    run.lastMonday.month,
-    run.lastMonday.day + 13,
+    run.lastWeek.year,
+    run.lastWeek.month,
+    run.lastWeek.day + 13,
   );
   return WidgetStatsSnapshot(
     streakWeeks: current,
