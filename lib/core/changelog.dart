@@ -16,6 +16,15 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.2.2',
+    date: '2026-12-15',
+    changes: [
+      'Log Workout: an exercise you tick now leaves "Suggested next" right '
+          'away, with or without data, since it is already in "Workout so '
+          'far". Its set fields open there so you can keep typing.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.2.1',
     date: '2026-12-11',
     changes: [

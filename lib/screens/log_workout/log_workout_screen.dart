@@ -47,6 +47,31 @@ WorkoutDayDef? resolveStartDay({
   return initialDay ?? draftDay;
 }
 
+/// The next exercise to suggest from [usualOrder]: the first one that isn't
+/// ticked yet and whose muscle group no ticked exercise has covered (so a
+/// substitute still "counts"), else the first one that isn't ticked. Ticked
+/// means ticked: with or without data, an exercise already in "Workout so
+/// far" is never suggested again. Null when nothing is left.
+String? suggestNextExercise({
+  required List<String> usualOrder,
+  required Iterable<String> ticked,
+  required MuscleGroup? Function(String name) groupOf,
+}) {
+  final tickedSet = ticked.toSet();
+  final covered = <MuscleGroup>{
+    for (final name in tickedSet) ?groupOf(name),
+  };
+  final remaining = [
+    for (final name in usualOrder)
+      if (!tickedSet.contains(name)) name,
+  ];
+  for (final name in remaining) {
+    final group = groupOf(name);
+    if (group == null || !covered.contains(group)) return name;
+  }
+  return remaining.isEmpty ? null : remaining.first;
+}
+
 class LogWorkoutScreen extends ConsumerStatefulWidget {
   const LogWorkoutScreen({super.key, this.initialDay});
 
@@ -78,10 +103,9 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
   /// [_buildMuscleSections].
   final Set<String> _expandedMuscles = {};
 
-  /// The exercise currently shown in "Suggested next" — sticky once
-  /// checked-but-not-complete, so ticking it doesn't immediately swap in a
-  /// different suggestion and yank the weight/set editor out from under
-  /// the user before they've had a chance to fill it in.
+  /// The exercise currently shown in "Suggested next". Ticking it moves it
+  /// to "Workout so far" and a new suggestion takes its place (see
+  /// [_buildMuscleSection]'s tick handler, which opens its editor there).
   String? _pinnedSuggestionName;
 
   /// Which checked exercises currently count as "complete" for *display*
@@ -496,22 +520,6 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
         exercise.muscleGroup;
   }
 
-  /// Muscle groups already trained this session by a *completed* exercise —
-  /// used so a substituted exercise still "counts" for its muscle group,
-  /// even if it isn't the usual exercise for that slot.
-  Set<MuscleGroup> _coveredMuscleGroupsThisSession(
-    List<Exercise> availableExercises,
-    Map<String, Exercise> muscleByName,
-  ) {
-    final completedNames = _checked.where(_completedSnapshot.contains);
-    final covered = <MuscleGroup>{};
-    for (final name in completedNames) {
-      final group = _muscleGroupOf(name, availableExercises, muscleByName);
-      if (group != null) covered.add(group);
-    }
-    return covered;
-  }
-
   /// Tiered "what should I log next for [day]" recommendation:
   ///  1. Reconstruct the full usual order for the day, then walk it in
   ///     order for the first not-yet-checked exercise whose muscle group
@@ -537,16 +545,13 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
 
     final usualOrder = _usualOrderFor(day, recentVisits);
     if (usualOrder.isNotEmpty) {
-      final covered = _coveredMuscleGroupsThisSession(
-        availableExercises,
-        muscleByName,
+      final next = suggestNextExercise(
+        usualOrder: usualOrder,
+        ticked: _checked,
+        groupOf: (name) =>
+            _muscleGroupOf(name, availableExercises, muscleByName),
       );
-      final remaining = usualOrder.where((n) => !_checked.contains(n)).toList();
-      for (final name in remaining) {
-        final group = _muscleGroupOf(name, availableExercises, muscleByName);
-        if (group == null || !covered.contains(group)) return name;
-      }
-      if (remaining.isNotEmpty) return remaining.first;
+      if (next != null) return next;
     }
 
     if (recentVisits.isEmpty) return null;
@@ -557,7 +562,7 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
   }
 
   /// Last-resort fallback when recent history gives no usable pattern
-  /// (brand new day, or everything it suggests is already checked): the
+  /// (brand new day, or everything it suggests is already ticked): the
   /// first not-yet-checked exercise, in the same muscle-then-name order
   /// the checklist itself renders in.
   String? _fallbackFirstUnchecked(
@@ -588,21 +593,14 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
     return null;
   }
 
-  /// The name to show in "Suggested next" this build: keeps showing the
-  /// currently-pinned exercise as long as it's checked but not yet
-  /// complete (so its weight/set editor doesn't disappear mid-entry),
-  /// otherwise computes a fresh recommendation and pins that instead.
+  /// The name to show in "Suggested next" this build. Never a ticked
+  /// exercise: once it's ticked it lives in "Workout so far", with or
+  /// without data.
   String? _resolveSuggestion(
     WorkoutDayDef day,
     List<Exercise> availableExercises,
     Map<String, Exercise> muscleByName,
   ) {
-    final pinned = _pinnedSuggestionName;
-    if (pinned != null &&
-        _checked.contains(pinned) &&
-        !_completedSnapshot.contains(pinned)) {
-      return pinned;
-    }
     final fresh =
         _suggestedNextExerciseName(day, availableExercises, muscleByName) ??
         _fallbackFirstUnchecked(availableExercises, muscleByName);
@@ -1163,10 +1161,17 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
             if (v) HapticFeedback.selectionClick();
             setState(() {
               if (v) {
-                if (!_checked.contains(exercise.name))
+                if (!_checked.contains(exercise.name)) {
+                  // Ticking the suggestion moves it to "Workout so far":
+                  // open its set fields there so typing carries on.
+                  if (exercise.name == _pinnedSuggestionName) {
+                    _expandedInSummary.add(exercise.name);
+                  }
                   _checked.add(exercise.name);
+                }
               } else {
                 _checked.remove(exercise.name);
+                _expandedInSummary.remove(exercise.name);
               }
               _refreshCompletionSnapshot();
             });
