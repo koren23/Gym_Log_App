@@ -84,6 +84,72 @@ double _dotRadiusFor(int pointCount, double chartWidth) {
   return 0;
 }
 
+/// How much of the visible time range one drawn point covers, in percent.
+/// Zoomed out, sessions are merged so the line shows a clear direction;
+/// zoomed in, each chunk shrinks until single sessions show again.
+const double kChartChunkPercent = 8;
+
+/// Merges [points] into chunks of [chunkDays] days, laid out on a fixed
+/// calendar grid starting at [anchor] (so panning never reshuffles them,
+/// only zooming does). A chunk with several points becomes one point at
+/// their average date and average value; a chunk with one point is returned
+/// unchanged. The result is in date order.
+List<ChartPoint> mergePointsByChunk(
+  List<ChartPoint> points, {
+  required DateTime anchor,
+  required double chunkDays,
+}) {
+  if (points.length < 2) return points;
+  final size = chunkDays < 1 ? 1.0 : chunkDays;
+  final chunks = <int, List<ChartPoint>>{};
+  for (final p in points) {
+    final day = p.date.difference(anchor).inDays;
+    chunks.putIfAbsent((day / size).floor(), () => []).add(p);
+  }
+  final keys = chunks.keys.toList()..sort();
+  return [
+    for (final k in keys)
+      chunks[k]!.length == 1 ? chunks[k]!.first : _mergeChunk(chunks[k]!),
+  ];
+}
+
+ChartPoint _mergeChunk(List<ChartPoint> chunk) {
+  final sorted = [...chunk]..sort((a, b) => a.date.compareTo(b.date));
+  final value = sorted.map((p) => p.value).reduce((a, b) => a + b) /
+      sorted.length;
+  final meanMillis =
+      sorted
+          .map((p) => p.date.millisecondsSinceEpoch)
+          .reduce((a, b) => a + b) ~/
+      sorted.length;
+  final first = sorted.first.date;
+  final last = sorted.last.date;
+  final sameDay =
+      first.year == last.year &&
+      first.month == last.month &&
+      first.day == last.day;
+  final String range;
+  if (sameDay) {
+    range = DateFormat('MMM d, yyyy').format(last);
+  } else if (first.year == last.year) {
+    range =
+        '${DateFormat('MMM d').format(first)} – '
+        '${DateFormat('MMM d, yyyy').format(last)}';
+  } else {
+    range =
+        '${DateFormat('MMM d, yyyy').format(first)} – '
+        '${DateFormat('MMM d, yyyy').format(last)}';
+  }
+  return ChartPoint(
+    date: DateTime.fromMillisecondsSinceEpoch(
+      meanMillis,
+      isUtc: first.isUtc,
+    ),
+    value: value,
+    label: '$range (average of ${sorted.length})',
+  );
+}
+
 class _RangePreset {
   const _RangePreset(this.label, this.days);
   final String label;
@@ -373,6 +439,20 @@ class _SimpleLineChartState extends State<SimpleLineChart> {
     _cachedVisibleStart = visibleStart;
     _cachedVisibleSpan = visibleSpan;
 
+    // Detail follows the zoom: one drawn point covers a fixed share of the
+    // visible range, so the graph looks equally busy at any zoom level.
+    final chunkDays = visibleSpan * kChartChunkPercent / 100;
+    final shownPoints = mergePointsByChunk(
+      points,
+      anchor: minDate,
+      chunkDays: chunkDays,
+    );
+    final shownSecondary = mergePointsByChunk(
+      secondary,
+      anchor: minDate,
+      chunkDays: chunkDays,
+    );
+
     List<ChartPoint> inWindow(List<ChartPoint> all) {
       final windowed = [
         for (final p in all)
@@ -383,8 +463,8 @@ class _SimpleLineChartState extends State<SimpleLineChart> {
       return windowed.isEmpty ? all : windowed;
     }
 
-    final visiblePrimary = inWindow(points);
-    final visibleSecondary = inWindow(secondary);
+    final visiblePrimary = inWindow(shownPoints);
+    final visibleSecondary = inWindow(shownSecondary);
 
     // Scale the Y-axis to the full visible range (like the secondary axis
     // below) rather than centering on the rightmost point — anchoring to a
@@ -440,14 +520,15 @@ class _SimpleLineChartState extends State<SimpleLineChart> {
     }
 
     final primarySpots = [
-      for (final p in points) FlSpot(xFor(p.date), p.value),
+      for (final p in shownPoints) FlSpot(xFor(p.date), p.value),
     ];
-    final primaryByX = {for (final p in points) xFor(p.date): p};
+    final primaryByX = {for (final p in shownPoints) xFor(p.date): p};
 
     final secondarySpots = [
-      for (final p in secondary) FlSpot(xFor(p.date), toPrimaryScale(p.value)),
+      for (final p in shownSecondary)
+        FlSpot(xFor(p.date), toPrimaryScale(p.value)),
     ];
-    final secondaryByX = {for (final p in secondary) xFor(p.date): p};
+    final secondaryByX = {for (final p in shownSecondary) xFor(p.date): p};
 
     final monthFormat = DateFormat('MMM');
     final yearFormat = DateFormat('yyyy');

@@ -16,6 +16,16 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.3.0',
+    date: '2026-12-25',
+    changes: [
+      'Graphs: the detail now follows your zoom. Zoomed out, sessions are '
+          'merged into about a dozen points so you see a clear direction; '
+          'zoom in and they split back into the real sessions. Tap a merged '
+          'point to see the dates it covers and its average.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.2.2',
     date: '2026-12-15',
     changes: [
