@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/muscle_groups.dart';
 import '../../core/utils/text.dart';
 import '../../models/exercise.dart';
 import '../../models/exercise_unit.dart';
@@ -79,42 +80,47 @@ class PlannedWorkoutScreen extends ConsumerWidget {
     List<Exercise> exercises,
   ) async {
     final planned = {for (final p in plan) p.name};
-    final candidates =
-        [
-          for (final e in exercises)
-            if (!planned.contains(e.name)) e,
-        ]..sort((a, b) {
-          // This day's muscles first, then everything else, by name.
-          final ai = day.muscleGroups.contains(a.muscleGroup) ? 0 : 1;
-          final bi = day.muscleGroups.contains(b.muscleGroup) ? 0 : 1;
-          return ai != bi ? ai.compareTo(bi) : a.name.compareTo(b.name);
-        });
-    final picked = await showModalBottomSheet<Exercise>(
+    final candidates = [
+      for (final e in exercises)
+        if (!planned.contains(e.name) &&
+            e.muscleGroupKnown &&
+            !e.muscleGroup.legacy)
+          e,
+    ];
+    final picked = await showModalBottomSheet<List<Exercise>>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ExercisePicker(candidates: candidates),
+      builder: (_) => _ExercisePicker(
+        candidates: candidates,
+        dayGroups: [
+          for (final g in day.muscleGroups)
+            if (!g.legacy) g,
+        ],
+      ),
     );
-    if (picked == null) return;
+    if (picked == null || picked.isEmpty) return;
     final defaults = ref.read(workoutDefaultsProvider);
     HapticFeedback.lightImpact();
-    await ref
-        .read(workoutPlansProvider.notifier)
-        .add(
-          day.id,
-          PlannedExercise(
-            name: picked.name,
-            sets: resolveSetCount(exercise: picked, defaults: defaults),
-            repLow: picked.repRangeLow ?? defaults.repRangeLow,
-            repHigh: picked.repRangeHigh ?? defaults.repRangeHigh,
-          ),
-        );
+    await ref.read(workoutPlansProvider.notifier).addAll(day.id, [
+      for (final e in picked)
+        PlannedExercise(
+          name: e.name,
+          sets: resolveSetCount(exercise: e, defaults: defaults),
+          repLow: e.repRangeLow ?? defaults.repRangeLow,
+          repHigh: e.repRangeHigh ?? defaults.repRangeHigh,
+        ),
+    ]);
   }
 }
 
+/// Pick several exercises at once. Grouped by muscle, showing only this
+/// workout day's muscles; tap a muscle chip to narrow to it, search to
+/// narrow by name, and switch on "Show other muscles" to go beyond the day.
 class _ExercisePicker extends StatefulWidget {
-  const _ExercisePicker({required this.candidates});
+  const _ExercisePicker({required this.candidates, required this.dayGroups});
 
   final List<Exercise> candidates;
+  final List<MuscleGroup> dayGroups;
 
   @override
   State<_ExercisePicker> createState() => _ExercisePickerState();
@@ -122,27 +128,50 @@ class _ExercisePicker extends StatefulWidget {
 
 class _ExercisePickerState extends State<_ExercisePicker> {
   String _query = '';
+  MuscleGroup? _onlyGroup;
+  bool _showOthers = false;
+  final List<Exercise> _selected = [];
+
+  bool _matches(Exercise e) =>
+      _query.isEmpty || e.name.toLowerCase().contains(_query.toLowerCase());
+
+  List<Exercise> _forGroup(MuscleGroup g) => [
+    for (final e in widget.candidates)
+      if (e.muscleGroup == g && _matches(e)) e,
+  ]..sort((a, b) => a.name.compareTo(b.name));
 
   @override
   Widget build(BuildContext context) {
-    final q = _query.toLowerCase();
-    final shown = [
-      for (final e in widget.candidates)
-        if (q.isEmpty || e.name.toLowerCase().contains(q)) e,
-    ];
+    final theme = Theme.of(context);
+    final dayGroups = widget.dayGroups;
+    final otherGroups = <MuscleGroup>[
+      for (final g in {for (final e in widget.candidates) e.muscleGroup})
+        if (!dayGroups.contains(g)) g,
+    ]..sort((a, b) => a.sheetHeader.compareTo(b.sheetHeader));
+
+    // Sections in the day's own muscle order, then (optionally) the rest.
+    final sections = <MapEntry<MuscleGroup, List<Exercise>>>[];
+    for (final g in [...dayGroups, if (_showOthers) ...otherGroups]) {
+      if (_onlyGroup != null && g != _onlyGroup) continue;
+      final items = _forGroup(g);
+      if (items.isNotEmpty) sections.add(MapEntry(g, items));
+    }
+    final hiddenMatches = _showOthers
+        ? 0
+        : otherGroups.fold<int>(0, (n, g) => n + _forGroup(g).length);
+
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
         child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.7,
+          height: MediaQuery.sizeOf(context).height * 0.8,
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: TextField(
-                  autofocus: false,
                   decoration: const InputDecoration(
                     labelText: 'Search exercises',
                     isDense: true,
@@ -152,19 +181,100 @@ class _ExercisePickerState extends State<_ExercisePicker> {
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
               ),
-              Expanded(
-                child: shown.isEmpty
-                    ? const Center(child: Text('No exercises found.'))
-                    : ListView.builder(
-                        itemCount: shown.length,
-                        itemBuilder: (context, i) => ListTile(
-                          title: Text(shown[i].name),
-                          subtitle: Text(
-                            titleCase(shown[i].muscleGroup.sheetHeader),
+              if (dayGroups.length > 1)
+                SizedBox(
+                  height: 44,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    children: [
+                      for (final g in dayGroups)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: FilterChip(
+                            label: Text(titleCase(g.sheetHeader)),
+                            selected: _onlyGroup == g,
+                            onSelected: (on) =>
+                                setState(() => _onlyGroup = on ? g : null),
                           ),
-                          onTap: () => Navigator.of(context).pop(shown[i]),
+                        ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    for (final section in sections) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                        child: Text(
+                          titleCase(section.key.sheetHeader),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
                         ),
                       ),
+                      for (final e in section.value)
+                        CheckboxListTile(
+                          dense: true,
+                          title: Text(e.name),
+                          value: _selected.contains(e),
+                          onChanged: (on) => setState(() {
+                            if (on == true) {
+                              _selected.add(e);
+                            } else {
+                              _selected.remove(e);
+                            }
+                          }),
+                        ),
+                    ],
+                    if (sections.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          hiddenMatches > 0
+                              ? 'Nothing for this workout\'s muscles. '
+                                    '$hiddenMatches match${hiddenMatches == 1 ? '' : 'es'} '
+                                    'in other muscles: switch on "Show other '
+                                    'muscles" below.'
+                              : 'No exercises found.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              SwitchListTile(
+                dense: true,
+                title: const Text('Show other muscles'),
+                subtitle: const Text('Exercises outside this workout'),
+                value: _showOthers,
+                onChanged: otherGroups.isEmpty
+                    ? null
+                    : (v) => setState(() {
+                        _showOthers = v;
+                        if (!v &&
+                            _onlyGroup != null &&
+                            !dayGroups.contains(_onlyGroup)) {
+                          _onlyGroup = null;
+                        }
+                      }),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _selected.isEmpty
+                        ? null
+                        : () => Navigator.of(context).pop(_selected),
+                    child: Text(
+                      _selected.isEmpty
+                          ? 'Pick exercises to add'
+                          : 'Add ${_selected.length} exercise${_selected.length == 1 ? '' : 's'}',
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

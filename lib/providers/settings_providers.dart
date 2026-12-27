@@ -304,6 +304,9 @@ class WorkoutPlansNotifier
   Future<void> add(String dayId, PlannedExercise entry) =>
       _save(dayId, [..._current(dayId), entry]);
 
+  Future<void> addAll(String dayId, List<PlannedExercise> entries) =>
+      _save(dayId, [..._current(dayId), ...entries]);
+
   Future<void> replaceAt(String dayId, int index, PlannedExercise entry) {
     final list = _current(dayId);
     if (index < 0 || index >= list.length) return Future.value();

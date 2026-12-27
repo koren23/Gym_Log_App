@@ -16,6 +16,16 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.4.1',
+    date: '2026-12-27',
+    changes: [
+      'Plan page: adding exercises is easier. They are grouped by muscle and '
+          'only this workout\'s muscles show, with chips to narrow to one '
+          'muscle, a search, and "Show other muscles" if you want more. '
+          'Tick several and add them in one go.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.4.0',
     date: '2026-12-27',
     changes: [
