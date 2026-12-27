@@ -17,6 +17,7 @@ import '../../models/exercise.dart';
 import '../../models/exercise_note.dart';
 import '../../models/exercise_unit.dart';
 import '../../models/history_entry.dart';
+import '../../models/planned_exercise.dart';
 import '../../models/set_feedback.dart';
 import '../../models/workout_day_def.dart';
 import '../../models/workout_visit.dart';
@@ -29,6 +30,7 @@ import '../../providers/sheet_data_providers.dart';
 import '../../widgets/app_snack_bar.dart';
 import '../../widgets/exercise_tile.dart';
 import '../history/edit_visit_screen.dart';
+import '../plan/planned_workout_screen.dart';
 import 'add_new_exercise_dialog.dart';
 import 'last_workout_insight_screen.dart';
 import 'rating_screen.dart';
@@ -595,15 +597,30 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
 
   /// The name to show in "Suggested next" this build. Never a ticked
   /// exercise: once it's ticked it lives in "Workout so far", with or
-  /// without data.
+  /// without data. Follows the user's plan while "Follow my plan" is on,
+  /// the usual algorithm otherwise.
   String? _resolveSuggestion(
     WorkoutDayDef day,
     List<Exercise> availableExercises,
     Map<String, Exercise> muscleByName,
+    List<Exercise> allExercises,
   ) {
-    final fresh =
-        _suggestedNextExerciseName(day, availableExercises, muscleByName) ??
-        _fallbackFirstUnchecked(availableExercises, muscleByName);
+    // The toggle picks one of two sources, never a mix: with "Follow my plan"
+    // on, only the plan's next unticked exercise is suggested (nothing once
+    // it is all ticked); with it off, the usual algorithm runs as always.
+    final activePlan = _activePlan();
+    final String? fresh;
+    if (activePlan.isNotEmpty) {
+      fresh = nextPlannedExercise(
+        activePlan,
+        _checked,
+        knownNames: {for (final e in allExercises) e.name},
+      )?.name;
+    } else {
+      fresh =
+          _suggestedNextExerciseName(day, availableExercises, muscleByName) ??
+          _fallbackFirstUnchecked(availableExercises, muscleByName);
+    }
     _pinnedSuggestionName = fresh;
     return fresh;
   }
@@ -629,15 +646,70 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
 
   ExerciseDraft _draftFor(Exercise exercise) => _drafts.putIfAbsent(exercise.name, () {
     final defaults = ref.read(workoutDefaultsProvider);
+    final plan = _plannedFor(exercise.name);
     final draft = ExerciseDraft(
       exercise,
-      setCount: resolveSetCount(exercise: exercise, defaults: defaults),
-      repRangeLow: exercise.repRangeLow ?? defaults.repRangeLow,
-      repRangeHigh: exercise.repRangeHigh ?? defaults.repRangeHigh,
+      setCount:
+          plan?.sets ?? resolveSetCount(exercise: exercise, defaults: defaults),
+      repRangeLow: plan?.repLow ?? exercise.repRangeLow ?? defaults.repRangeLow,
+      repRangeHigh:
+          plan?.repHigh ?? exercise.repRangeHigh ?? defaults.repRangeHigh,
     );
+    draft.plan = plan;
     _applyPendingSuggestionIfAny(exercise, draft);
     return draft;
   });
+
+  /// The plan being followed for the selected day: empty unless the "Follow
+  /// my plan" toggle is on for it.
+  List<PlannedExercise> _activePlan() {
+    final day = _selectedDay;
+    if (day == null) return const [];
+    if (!ref.read(planEnabledDayIdsProvider).contains(day.id)) return const [];
+    return ref.read(workoutPlansProvider)[day.id] ?? const [];
+  }
+
+  PlannedExercise? _plannedFor(String name) {
+    for (final p in _activePlan()) {
+      if (p.name == name) return p;
+    }
+    return null;
+  }
+
+  /// Keeps every draft's plan line in step with the plan (edited, switched
+  /// off, or switched on) without touching anything the user entered.
+  void _syncDraftPlans() {
+    final plan = _activePlan();
+    for (final d in _drafts.values) {
+      PlannedExercise? match;
+      for (final p in plan) {
+        if (p.name == d.exercise.name) {
+          match = p;
+          break;
+        }
+      }
+      d.plan = match;
+    }
+  }
+
+  /// Switching the plan on or off: exercises not ticked yet are rebuilt, so
+  /// they pick up (or drop) the planned sets and rep range. Ticked ones keep
+  /// everything the user already entered.
+  void _onPlanToggled() {
+    final stale = [
+      for (final e in _drafts.entries)
+        if (!_checked.contains(e.key)) e.value,
+    ];
+    setState(() {
+      _drafts.removeWhere((name, _) => !_checked.contains(name));
+      _pinnedSuggestionName = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final d in stale) {
+        d.dispose();
+      }
+    });
+  }
 
   /// Applies (and consumes) an accepted suggestion for [exercise] — see
   /// `PendingSuggestionsNotifier`/`SuggestionCard`. [SuggestionKind
@@ -716,12 +788,17 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
         ? const <Exercise>[]
         : _exercisesForDay(exercises, groups);
     _reconcileDraftUnitsWithSnapshot(availableExercises);
+    // Watched so the page reacts to the toggle and to plan edits.
+    ref.watch(planEnabledDayIdsProvider);
+    ref.watch(workoutPlansProvider);
+    _syncDraftPlans();
     final suggestedNextName = day == null
         ? null
-        : _resolveSuggestion(day, availableExercises, muscleByName);
+        : _resolveSuggestion(day, availableExercises, muscleByName, exercises);
     final suggestedExercise = suggestedNextName == null
         ? null
-        : _findByName(availableExercises, suggestedNextName);
+        : _findByName(availableExercises, suggestedNextName) ??
+              _findByName(exercises, suggestedNextName);
     final summaryNames = _summaryNames;
 
     // Computed once per build (not per tile) — the trend stripe on each
@@ -855,6 +932,7 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
                             ),
                           ),
                         ),
+                        _PlanBar(day: day, onToggled: _onPlanToggled),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           child: Row(
@@ -1356,6 +1434,66 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
 /// "Workout so far": a live, reorderable summary of every exercise being
 /// logged (finished or just started), shown at the top of the page so the final result is
 /// visible without scrolling through the muscle-grouped checklist below.
+/// "Follow my plan" toggle for the selected day (or a shortcut to plan it).
+class _PlanBar extends ConsumerWidget {
+  const _PlanBar({required this.day, required this.onToggled});
+
+  final WorkoutDayDef day;
+  final VoidCallback onToggled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final plan = ref.watch(workoutPlansProvider)[day.id] ?? const [];
+    final enabled = ref.watch(planEnabledDayIdsProvider).contains(day.id);
+    void openPlan() => Navigator.of(
+      context,
+    ).push(AppPageRoute(builder: (_) => PlannedWorkoutScreen(day: day)));
+    if (plan.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.event_note_outlined),
+            label: Text('Plan ${day.label} workout'),
+            onPressed: openPlan,
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: SwitchListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              title: const Text('Follow my plan'),
+              subtitle: Text(
+                '${plan.length} exercise${plan.length == 1 ? '' : 's'} planned',
+              ),
+              value: enabled,
+              onChanged: (v) async {
+                HapticFeedback.selectionClick();
+                await ref
+                    .read(planEnabledDayIdsProvider.notifier)
+                    .setEnabled(day.id, v);
+                onToggled();
+              },
+            ),
+          ),
+          IconButton(
+            tooltip: 'Edit plan',
+            icon: const Icon(Icons.edit_note),
+            onPressed: openPlan,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CompletedSummary extends StatelessWidget {
   const _CompletedSummary({
     required this.names,

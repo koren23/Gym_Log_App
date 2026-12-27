@@ -16,6 +16,19 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.4.0',
+    date: '2026-12-27',
+    changes: [
+      'Plan a workout ahead: for each workout day (Settings, tap the '
+          'checklist, or "Plan ... workout" in Log workout) pick exercises, '
+          'a number of sets, a rep range and an optional target weight.',
+      'Log workout: switch on "Follow my plan" and "Suggested next" walks '
+          'your plan in order, with its sets and rep range ready. The weight '
+          'shows as a hint and nothing is filled in for you. Switch it off '
+          'and the usual suggestions come back, exactly as before.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.3.0',
     date: '2026-12-25',
     changes: [

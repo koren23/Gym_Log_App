@@ -8,6 +8,7 @@ import '../../models/analysis_result.dart';
 import '../../models/app_colors.dart';
 import '../../models/pending_suggestion.dart';
 import '../../models/personal_record.dart';
+import '../../models/planned_exercise.dart';
 import '../../models/recent_suggestion_record.dart';
 
 /// The Android launcher icon/label is fixed at "Koren's Gym Log" (baked
@@ -37,6 +38,8 @@ class AppSettingsService {
       'dismissed_suggestion_signatures_v1';
   static const _kRecentSuggestions = 'recent_suggestions_v1';
   static const _kTemporaryDayIds = 'temporary_day_ids_v1';
+  static const _kWorkoutPlans = 'workout_plans_v1';
+  static const _kPlanEnabledDayIds = 'plan_enabled_day_ids_v1';
   static const _kXpDecaySince = 'xp_decay_since_v1';
   static const _kLastLeagueName = 'last_league_name_v1';
   static const _kAskedNotificationPermission =
@@ -237,6 +240,21 @@ class AppSettingsService {
 
   Future<void> setTemporaryDayIds(Set<String> ids) =>
       _prefs.setStringList(_kTemporaryDayIds, ids.toList());
+
+  /// Pre-planned workouts per workout-day id (exercises, sets, rep
+  /// range, optional weight). Local-only.
+  Map<String, List<PlannedExercise>> get workoutPlans =>
+      decodeWorkoutPlans(_prefs.getString(_kWorkoutPlans));
+
+  Future<void> setWorkoutPlans(Map<String, List<PlannedExercise>> plans) =>
+      _prefs.setString(_kWorkoutPlans, encodeWorkoutPlans(plans));
+
+  /// Workout days whose plan the Log page is following (the toggle).
+  Set<String> get planEnabledDayIds =>
+      (_prefs.getStringList(_kPlanEnabledDayIds) ?? const []).toSet();
+
+  Future<void> setPlanEnabledDayIds(Set<String> ids) =>
+      _prefs.setStringList(_kPlanEnabledDayIds, ids.toList());
 
   /// When missed-week XP loss started counting — the first time this is
   /// read (i.e. the v5.0.0 install), never moved afterward, so old gaps in

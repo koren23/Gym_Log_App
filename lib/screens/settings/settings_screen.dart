@@ -7,7 +7,9 @@ import '../../models/app_colors.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/db_providers.dart';
 import '../../providers/local_history_providers.dart';
+import '../../core/app_page_route.dart';
 import '../../providers/settings_providers.dart';
+import '../plan/planned_workout_screen.dart';
 import '../../providers/sheet_data_providers.dart';
 import '../../services/db/default_exercise_data_seeder.dart';
 import '../../services/settings/app_settings_service.dart';
@@ -356,6 +358,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final currentColors = ref.watch(appColorsProvider);
     final dayDefs = ref.watch(workoutDayDefsProvider);
     final temporaryDayIds = ref.watch(temporaryDayIdsProvider);
+    final workoutPlans = ref.watch(workoutPlansProvider);
     final workoutDefaults = ref.watch(workoutDefaultsProvider);
     final autoThemeEnabled = ref
         .watch(appSettingsServiceProvider)
@@ -631,7 +634,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 'can rename, edit, or delete like any other — name your own '
                 'anything you like and pick which muscles belong to it. Tap '
                 'the hourglass to mark a day temporary (one you only do once '
-                'in a while) — the widget\'s "Next" workout skips it.',
+                'in a while) — the widget\'s "Next" workout skips it. '
+                'Tap the checklist to plan a day\'s exercises ahead.',
             children: [
               ReorderableListView(
                 shrinkWrap: true,
@@ -656,6 +660,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         [
                           if (temporaryDayIds.contains(dayDefs[i].id))
                             'Temporary · skipped in Next',
+                          if ((workoutPlans[dayDefs[i].id] ?? const []).isNotEmpty)
+                            'Plan: ${workoutPlans[dayDefs[i].id]!.length} exercises',
                           dayDefs[i].muscleGroups
                               .map((g) => g.sheetHeader)
                               .join(', '),
@@ -664,6 +670,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          IconButton(
+                            tooltip: 'Plan this workout',
+                            icon: const Icon(Icons.event_note_outlined),
+                            onPressed: () => Navigator.of(context).push(
+                              AppPageRoute(
+                                builder: (_) =>
+                                    PlannedWorkoutScreen(day: dayDefs[i]),
+                              ),
+                            ),
+                          ),
                           IconButton(
                             tooltip: 'Temporary — skipped in Next',
                             icon: temporaryDayIds.contains(dayDefs[i].id)

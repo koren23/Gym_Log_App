@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/muscle_groups.dart';
 import '../models/app_colors.dart';
 import '../models/pending_suggestion.dart';
+import '../models/planned_exercise.dart';
 import '../models/workout_day_def.dart';
 import '../models/workout_defaults.dart';
 import '../services/settings/app_settings_service.dart';
@@ -275,6 +276,84 @@ class TemporaryDaysNotifier extends Notifier<Set<String>> {
 final temporaryDayIdsProvider =
     NotifierProvider<TemporaryDaysNotifier, Set<String>>(
       TemporaryDaysNotifier.new,
+    );
+
+/// Pre-planned workouts, by workout-day id (see
+/// `AppSettingsService.workoutPlans`).
+class WorkoutPlansNotifier
+    extends Notifier<Map<String, List<PlannedExercise>>> {
+  @override
+  Map<String, List<PlannedExercise>> build() =>
+      ref.watch(appSettingsServiceProvider).workoutPlans;
+
+  Future<void> _save(String dayId, List<PlannedExercise> plan) async {
+    final updated = {...state};
+    if (plan.isEmpty) {
+      updated.remove(dayId);
+    } else {
+      updated[dayId] = plan;
+    }
+    state = updated;
+    await ref.read(appSettingsServiceProvider).setWorkoutPlans(updated);
+  }
+
+  List<PlannedExercise> _current(String dayId) => [
+    ...(state[dayId] ?? const <PlannedExercise>[]),
+  ];
+
+  Future<void> add(String dayId, PlannedExercise entry) =>
+      _save(dayId, [..._current(dayId), entry]);
+
+  Future<void> replaceAt(String dayId, int index, PlannedExercise entry) {
+    final list = _current(dayId);
+    if (index < 0 || index >= list.length) return Future.value();
+    list[index] = entry;
+    return _save(dayId, list);
+  }
+
+  Future<void> removeAt(String dayId, int index) {
+    final list = _current(dayId);
+    if (index < 0 || index >= list.length) return Future.value();
+    list.removeAt(index);
+    return _save(dayId, list);
+  }
+
+  Future<void> reorder(String dayId, int oldIndex, int newIndex) {
+    final list = _current(dayId);
+    if (newIndex > oldIndex) newIndex -= 1;
+    final moved = list.removeAt(oldIndex);
+    list.insert(newIndex, moved);
+    return _save(dayId, list);
+  }
+}
+
+final workoutPlansProvider =
+    NotifierProvider<WorkoutPlansNotifier, Map<String, List<PlannedExercise>>>(
+      WorkoutPlansNotifier.new,
+    );
+
+/// Workout days whose plan the Log page follows (the "Follow my plan"
+/// toggle) — kept per day, so it stays on for next time.
+class PlanEnabledDaysNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() =>
+      ref.watch(appSettingsServiceProvider).planEnabledDayIds;
+
+  Future<void> setEnabled(String dayId, bool enabled) async {
+    final updated = {...state};
+    if (enabled) {
+      updated.add(dayId);
+    } else {
+      updated.remove(dayId);
+    }
+    state = updated;
+    await ref.read(appSettingsServiceProvider).setPlanEnabledDayIds(updated);
+  }
+}
+
+final planEnabledDayIdsProvider =
+    NotifierProvider<PlanEnabledDaysNotifier, Set<String>>(
+      PlanEnabledDaysNotifier.new,
     );
 
 

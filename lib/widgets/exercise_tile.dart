@@ -11,6 +11,7 @@ import '../models/analysis_result.dart';
 import '../models/exercise.dart';
 import '../models/exercise_unit.dart';
 import '../models/pending_suggestion.dart';
+import '../models/planned_exercise.dart';
 import '../models/set_feedback.dart';
 import '../models/workout_visit.dart';
 import '../screens/log_workout/machine_label_dialog.dart';
@@ -98,6 +99,11 @@ class ExerciseDraft {
   /// row's field, which a row's own private [FocusNode] couldn't reach.
   final List<FocusNode> weightFocusNodes;
   final List<FocusNode> repsFocusNodes;
+
+  /// This exercise's entry in the plan the Log page is following, or
+  /// null. Only shown as a guide (sets, rep range, target weight) —
+  /// nothing is filled in for the user.
+  PlannedExercise? plan;
 
   /// A free-text note on the exercise as a whole, separate from the
   /// whole-visit note — null when none has been entered.
@@ -429,6 +435,15 @@ class ExerciseTile extends ConsumerWidget {
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (draft.plan != null)
+                    Text(
+                      'Plan: ${draft.plan!.setsAndReps}'
+                      '${draft.plan!.weight == null ? '' : ' · ${formatExerciseValue(draft.exercise.unit, draft.plan!.weight!, customLabel: draft.exercise.customUnitLabel)}'}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   if (previousWeights.isNotEmpty)
                     Text(
                       'Last time: ${formatExerciseValuesPerSet(draft.exercise.unit, previousWeights, customLabel: draft.exercise.customUnitLabel)}',
@@ -730,6 +745,12 @@ class _SetEditorRowState extends State<_SetEditorRow> {
                   labelText:
                       'Set ${i + 1} (${draft.exercise.unit.labelSuffix(customLabel: draft.exercise.customUnitLabel)})',
                   isDense: true,
+                  hintText: draft.plan?.weight == null
+                      ? null
+                      : (draft.plan!.weight! ==
+                                draft.plan!.weight!.roundToDouble()
+                            ? '${draft.plan!.weight!.toInt()}'
+                            : '${draft.plan!.weight}'),
                   helperText: widget.previousWeight == null
                       ? null
                       : 'Last: ${formatExerciseValue(draft.exercise.unit, widget.previousWeight!, customLabel: draft.exercise.customUnitLabel)}',
@@ -767,7 +788,10 @@ class _SetEditorRowState extends State<_SetEditorRow> {
                     helperText: widget.previousReps == null
                         ? null
                         : 'Last: ${widget.previousApprox ? '~' : ''}${widget.previousReps}',
-                    hintText: '${draft.repsFor(i)}',
+                    hintText: draft.plan != null &&
+                            draft.plan!.repLow != draft.plan!.repHigh
+                        ? '${draft.plan!.repLow}–${draft.plan!.repHigh}'
+                        : '${draft.repsFor(i)}',
                     suffixIcon: draft.hasSuggestedTarget(i)
                         ? const Tooltip(
                             message:
