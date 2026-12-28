@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../models/app_colors.dart';
 import '../../providers/auth_providers.dart';
+import '../../providers/auto_sync_provider.dart';
 import '../../providers/db_providers.dart';
 import '../../providers/local_history_providers.dart';
 import '../../core/app_page_route.dart';
@@ -15,7 +16,6 @@ import '../../services/db/default_exercise_data_seeder.dart';
 import '../../services/settings/app_settings_service.dart';
 import '../../widgets/app_snack_bar.dart';
 import '../onboarding/sheet_url_entry_screen.dart';
-import 'accounts_screen.dart';
 import 'add_workout_day_dialog.dart';
 import 'algorithms_info_screen.dart';
 import 'changelog_screen.dart';
@@ -37,14 +37,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// Manual "Sync now" — runs the same "sheet wins" reconciliation pass as
   /// first-connecting a sheet (see [SnapshotNotifier.importFromSheet]), for
   /// pulling in changes made directly on the sheet since the last sync.
+  String _syncLine(SyncStatus status) {
+    if (status.running) return 'Syncing...';
+    final error = status.error;
+    if (error != null) return 'Not synced: $error';
+    final at = status.lastOk;
+    if (at == null) return 'Pull in changes from your other phone';
+    final secs = DateTime.now().difference(at).inSeconds;
+    if (secs < 60) return 'Synced just now';
+    if (secs < 3600) return 'Synced ${secs ~/ 60} min ago';
+    return 'Synced ${secs ~/ 3600} h ago';
+  }
+
   Future<void> _syncNow() async {
     setState(() => _syncing = true);
     String? error;
-    try {
-      await ref.read(snapshotProvider.notifier).importFromSheet();
-    } catch (e) {
-      error = e.toString();
-    }
+    // The full sync: sends queued saves and deletes, reads the sheet fresh,
+    // pulls changes and merges plans and settings.
+    error = await ref.read(autoSyncProvider).run(force: true);
     if (!mounted) return;
     setState(() => _syncing = false);
     showAppSnackBar(
@@ -380,14 +390,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 subtitle: Text(authState.account?.email ?? 'Not signed in'),
               ),
               ListTile(
-                title: const Text('Accounts'),
-                subtitle: const Text('Switch or add a Google account'),
-                leading: const Icon(Icons.manage_accounts_outlined),
-                onTap: () => Navigator.of(context).push(
-                  AppPageRoute(builder: (_) => const AccountsScreen()),
-                ),
-              ),
-              ListTile(
                 title: const Text('Spreadsheet'),
                 subtitle: Text(spreadsheetUrl ?? 'Not set'),
               ),
@@ -511,9 +513,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (spreadsheetUrl != null)
                 ListTile(
                   title: const Text('Sync now'),
-                  subtitle: const Text(
-                    'Pull in any changes made directly on the sheet',
-                  ),
+                  subtitle: Text(_syncLine(ref.watch(syncStatusProvider))),
                   leading: const Icon(Icons.sync),
                   trailing: _syncing
                       ? const SizedBox(

@@ -22,6 +22,7 @@ import '../services/sync/pending_sync_queue.dart';
 import 'auth_providers.dart';
 import 'db_providers.dart';
 import 'local_history_providers.dart';
+import 'auto_sync_provider.dart';
 import 'settings_providers.dart';
 
 final sheetsApiProvider = FutureProvider<SheetsApi>((ref) async {
@@ -131,6 +132,15 @@ class SnapshotNotifier extends AsyncNotifier<SnapshotState> {
     ref.invalidate(localVisitsProvider);
 
     final queue = ref.read(pendingSyncQueueProvider);
+    // Another phone may have added rows or exercises since this one last
+    // loaded the sheet; write against the current layout, not a stale copy.
+    if (ref.read(spreadsheetIdProvider) != null) {
+      try {
+        await refresh();
+      } catch (_) {
+        // Offline: fall through to the queue below.
+      }
+    }
     final current = state.value;
     if (current == null) {
       await queue.enqueueWorkoutVisit(visit.visitId);
@@ -374,42 +384,84 @@ class SnapshotNotifier extends AsyncNotifier<SnapshotState> {
     await ref.read(workoutDaoProvider).softDelete(metaRow.visitId);
     ref.invalidate(localVisitsProvider);
 
-    final current = state.value;
-    if (current == null) return true;
+    if (ref.read(spreadsheetIdProvider) == null) return true;
+    // Remembered until the sheet confirms: a delete that can't reach the
+    // sheet right now is retried on every sync instead of being lost.
+    final settings = ref.read(appSettingsServiceProvider);
+    await settings.setPendingVisitDeletes({
+      ...settings.pendingVisitDeletes,
+      metaRow.visitId,
+    }.toList());
     try {
-      final repository = await ref.read(sheetsRepositoryProvider.future);
-      final yearData = current.snapshot.yearData[metaRow.isoYear];
-      final metaTabName =
-          current.snapshot.classifiedTabs.metaTabByYear[metaRow.isoYear];
-      final weekColumn = yearData?.weekColumns[metaRow.isoWeek];
-      final metaTabGridId = metaTabName == null
-          ? null
-          : current.snapshot.gridIdsByTabName[metaTabName];
-      if (yearData == null ||
-          metaTabName == null ||
-          weekColumn == null ||
-          metaTabGridId == null) {
-        return true;
-      }
-
-      final rowsToClear = metaRow.exercises
-          .map((e) => yearData.findExercise(e.exerciseName)?.sheetRow)
-          .whereType<int>()
-          .toList();
-
-      final result = await repository.deleteVisit(
-        matrixTabName: yearData.tabName,
-        weekColumnIndex: weekColumn,
-        exerciseRowsToClear: rowsToClear,
-        metaTabName: metaTabName,
-        metaTabGridId: metaTabGridId,
-        metaRowIndex: metaRow.rowIndex,
-      );
-      if (result.isOk) await refresh();
+      await flushPendingDeletes();
     } catch (_) {
-      // Best-effort sheet mirror — the local delete above already succeeded.
+      // Still remembered — the next sync tries again.
     }
+    ref.read(autoSyncProvider).kick();
     return true;
+  }
+
+  /// Removes every visit deleted on this phone from the sheet. Each one is
+  /// found by its id in a fresh copy of the sheet — never by a row number
+  /// remembered earlier, which another phone may have shifted — and what
+  /// can't be sent yet stays queued.
+  Future<void> flushPendingDeletes() async {
+    final settings = ref.read(appSettingsServiceProvider);
+    final ids = settings.pendingVisitDeletes;
+    if (ids.isEmpty) return;
+    final repository = await ref.read(sheetsRepositoryProvider.future);
+    await refresh();
+
+    final remaining = <String>[];
+    try {
+      for (final id in ids) {
+        final current = state.value;
+        if (current == null) {
+          remaining.add(id);
+          continue;
+        }
+        MetaRow? meta;
+        for (final year in current.snapshot.yearData.values) {
+          for (final m in year.metaRows) {
+            if (m.visitId == id) meta = m;
+          }
+        }
+        if (meta == null) continue; // already gone from the sheet
+        final yearData = current.snapshot.yearData[meta.isoYear];
+        final metaTabName =
+            current.snapshot.classifiedTabs.metaTabByYear[meta.isoYear];
+        final metaTabGridId = metaTabName == null
+            ? null
+            : current.snapshot.gridIdsByTabName[metaTabName];
+        if (yearData == null || metaTabName == null || metaTabGridId == null) {
+          continue; // nothing this app could delete
+        }
+        final weekColumn = yearData.weekColumns[meta.isoWeek];
+        final rowsToClear = weekColumn == null
+            ? <int>[]
+            : meta.exercises
+                  .map((e) => yearData.findExercise(e.exerciseName)?.sheetRow)
+                  .whereType<int>()
+                  .toList();
+
+        final result = await repository.deleteVisit(
+          matrixTabName: yearData.tabName,
+          weekColumnIndex: weekColumn ?? 0,
+          exerciseRowsToClear: rowsToClear,
+          metaTabName: metaTabName,
+          metaTabGridId: metaTabGridId,
+          metaRowIndex: meta.rowIndex,
+        );
+        if (result.isErr) {
+          remaining.add(id);
+          continue;
+        }
+        // Rows below the deleted one moved up: reload before the next one.
+        await refresh();
+      }
+    } finally {
+      await settings.setPendingVisitDeletes(remaining);
+    }
   }
 
   /// Edits the note for a previously logged visit — writes to the

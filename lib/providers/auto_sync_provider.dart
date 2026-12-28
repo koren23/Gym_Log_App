@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/result.dart';
@@ -5,40 +7,113 @@ import '../services/sync/shared_state.dart';
 import 'settings_providers.dart';
 import 'sheet_data_providers.dart';
 
-/// Keeps two phones on the same account up to date: pushes anything still
-/// queued, pulls the sheet into the local database ("sheet wins" except for
-/// edits not yet pushed) and merges the shared settings. Runs when the app
-/// opens, when it comes back to the front and shortly after each save —
-/// never more than once every [minGap], and never twice at once. Silent on
-/// any failure (offline etc.); the next trigger simply tries again.
+/// What the Settings line "Synced just now / Syncing / Not synced" shows.
+class SyncStatus {
+  const SyncStatus({this.running = false, this.lastOk, this.error});
+
+  final bool running;
+  final DateTime? lastOk;
+
+  /// Why the last attempt failed; null when it worked (or none ran yet).
+  final String? error;
+
+  SyncStatus copyWith({
+    bool? running,
+    DateTime? lastOk,
+    String? error,
+    bool clearError = false,
+  }) => SyncStatus(
+    running: running ?? this.running,
+    lastOk: lastOk ?? this.lastOk,
+    error: clearError ? null : (error ?? this.error),
+  );
+}
+
+class SyncStatusNotifier extends Notifier<SyncStatus> {
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  void set(SyncStatus value) => state = value;
+}
+
+final syncStatusProvider = NotifierProvider<SyncStatusNotifier, SyncStatus>(
+  SyncStatusNotifier.new,
+);
+
+/// Keeps two phones on the same account up to date: sends what is queued
+/// (saves, deletes), pulls the sheet into the local database ("sheet wins"
+/// except for edits not yet pushed) and merges the shared settings. Runs
+/// when the app opens, when it comes back to the front, a few seconds after
+/// any change, and about once a minute while open. Never twice at once.
 class AutoSync {
-  AutoSync(this._ref);
+  AutoSync(this._ref) {
+    _ref.onDispose(() {
+      _timer?.cancel();
+      _debounce?.cancel();
+    });
+  }
 
   final Ref _ref;
-  static const Duration minGap = Duration(seconds: 30);
+  static const Duration minGap = Duration(seconds: 20);
+  static const Duration period = Duration(seconds: 60);
 
   DateTime? _lastRun;
   bool _running = false;
+  bool _again = false;
+  Timer? _timer;
+  Timer? _debounce;
 
-  Future<void> run({bool force = false}) async {
-    if (_running) return;
+  /// Checks the sheet about once a minute for as long as the app is open.
+  void startPeriodic() {
+    _timer ??= Timer.periodic(period, (_) => run());
+    _ref.read(appSettingsServiceProvider).onSharedChanged = kick;
+  }
+
+  /// Something changed on this phone: sync in a few seconds (several quick
+  /// changes become one sync).
+  void kick() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(seconds: 4), () => run(force: true));
+  }
+
+  /// Returns the error text, or null when the sync worked (or was skipped).
+  Future<String?> run({bool force = false}) async {
+    if (_running) {
+      if (force) _again = true;
+      return null;
+    }
     final last = _lastRun;
     if (!force && last != null && DateTime.now().difference(last) < minGap) {
-      return;
+      return null;
     }
-    if (_ref.read(spreadsheetIdProvider) == null) return;
+    if (_ref.read(spreadsheetIdProvider) == null) return null;
     _running = true;
+    final status = _ref.read(syncStatusProvider.notifier);
+    status.set(_ref.read(syncStatusProvider).copyWith(running: true));
+    String? error;
     try {
       final snapshot = _ref.read(snapshotProvider.notifier);
+      await snapshot.flushPendingDeletes();
       await snapshot.retryPendingSyncs();
       await snapshot.importFromSheet();
       await _syncSharedState();
-    } catch (_) {
-      // Offline or signed out — try again at the next trigger.
+    } catch (e) {
+      error = '$e';
     } finally {
       _running = false;
       _lastRun = DateTime.now();
+      final now = _ref.read(syncStatusProvider);
+      status.set(
+        error == null
+            ? SyncStatus(lastOk: DateTime.now())
+            : SyncStatus(lastOk: now.lastOk, error: error),
+      );
     }
+    if (_again) {
+      _again = false;
+      return run(force: true).then((e) => error ?? e);
+    }
+    return error;
   }
 
   Future<void> _syncSharedState() async {
@@ -53,7 +128,7 @@ class AutoSync {
       case Err<Map<String, SharedItem>>(:final error):
         // Only a tab that doesn't exist yet counts as empty; any other
         // failure (offline, quota) must not overwrite what's on the sheet.
-        if (!'$error'.contains('Unable to parse range')) return;
+        if (!'$error'.contains('Unable to parse range')) throw error;
     }
 
     final merge = mergeSharedState(settings.sharedItems, remote);

@@ -76,6 +76,7 @@ const List<String> kAccountScopedKeys = [
   'has_seeded_default_exercise_data_v1',
   'has_reset_curated_muscle_groups_v1',
   'pending_sync_queue_v1',
+  'pending_visit_deletes_v1',
   'recent_suggestions_v1',
   'pending_suggestions_v1',
   'dismissed_suggestion_signatures_v1',

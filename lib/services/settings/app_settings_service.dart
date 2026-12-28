@@ -44,6 +44,7 @@ class AppSettingsService {
   static const _kXpDecaySince = 'xp_decay_since_v1';
   static const _kLastLeagueName = 'last_league_name_v1';
   static const _kSharedTimes = 'shared_state_times_v1';
+  static const _kPendingVisitDeletes = 'pending_visit_deletes_v1';
   static const _kAskedNotificationPermission =
       'asked_notification_permission_v1';
   static const _kPendingSuggestions = 'pending_suggestions_v1';
@@ -90,6 +91,20 @@ class AppSettingsService {
   String? get spreadsheetId => _prefs.getString(_kSpreadsheetId);
   String? get spreadsheetUrl => _prefs.getString(_kSpreadsheetUrl);
   String? get lastSignedInEmail => _prefs.getString(_kLastSignedInEmail);
+
+  /// The account signed in before the current one, when they differ — lets
+  /// the app tell that the data on the phone came from someone else.
+  String? get previousSignedInEmail =>
+      _prefs.getString('previous_signed_in_email');
+
+  /// Records a successful sign-in, keeping the account it replaced.
+  Future<void> rememberSignIn(String email) async {
+    final old = lastSignedInEmail;
+    if (old != null && old != email) {
+      await _prefs.setString('previous_signed_in_email', old);
+    }
+    await _prefs.setString(_kLastSignedInEmail, email);
+  }
 
   Future<void> setSpreadsheet({required String id, required String url}) async {
     await _prefs.setString(_kSpreadsheetId, id);
@@ -297,12 +312,26 @@ class AppSettingsService {
     }
   }
 
+  /// Called after a shared setting changes on this phone, so a sync can be
+  /// scheduled right away (set by `AutoSync`).
+  void Function()? onSharedChanged;
+
   /// Records that [key] was just changed on this phone.
   Future<void> _stamp(String key, [DateTime? at]) async {
     final times = _sharedTimes;
     times[key] = (at ?? DateTime.now()).toUtc().toIso8601String();
     await _prefs.setString(_kSharedTimes, jsonEncode(times));
+    if (at == null) onSharedChanged?.call();
   }
+
+  /// Visits deleted here whose removal from the sheet hasn't succeeded yet.
+  /// Each entry is `visitId`; retried on every sync.
+  List<String> get pendingVisitDeletes =>
+      _prefs.getStringList(_kPendingVisitDeletes) ?? const [];
+
+  Future<void> setPendingVisitDeletes(List<String> ids) => ids.isEmpty
+      ? _prefs.remove(_kPendingVisitDeletes)
+      : _prefs.setStringList(_kPendingVisitDeletes, ids);
 
   /// This phone's current value of every shared setting, with the time it
   /// last changed here (never changed on this phone = the epoch, so any

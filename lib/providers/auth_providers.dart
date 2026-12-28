@@ -45,11 +45,11 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final ok = await _service.signInSilently();
-      state = AuthState(account: ok ? _service.currentAccount : null);
       final email = _service.currentAccount?.email;
       if (ok && email != null) {
-        ref.read(appSettingsServiceProvider).setLastSignedInEmail(email);
+        await ref.read(appSettingsServiceProvider).rememberSignIn(email);
       }
+      state = AuthState(account: ok ? _service.currentAccount : null);
     } catch (e) {
       state = AuthState(error: e);
     }
@@ -60,12 +60,12 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       await _service.signInInteractively();
       final account = _service.currentAccount;
-      state = AuthState(account: account);
       if (account != null) {
-        ref.read(appSettingsServiceProvider).setLastSignedInEmail(
+        await ref.read(appSettingsServiceProvider).rememberSignIn(
           account.email,
         );
       }
+      state = AuthState(account: account);
     } catch (e) {
       state = AuthState(error: e);
     }

@@ -6,6 +6,7 @@ import 'package:home_widget/home_widget.dart';
 
 import 'core/app_page_route.dart';
 import 'core/color_utils.dart';
+import 'bootstrap.dart';
 import 'providers/accounts_providers.dart';
 import 'providers/auth_providers.dart';
 import 'providers/auto_sync_provider.dart';
@@ -103,9 +104,61 @@ class _RootScreenState extends ConsumerState<_RootScreen>
   // Don't re-investigate this as a mystery bug later.
   bool _attemptedSilentSignIn = false;
 
-  // Set once when the signed-in Google account isn't the one this phone's
-  // active account belongs to — see build.
-  bool _signedOutWrongAccount = false;
+  // Set while the app swaps to the data of the account that just signed in.
+  bool _switchingAccount = false;
+
+  /// Whichever Google account signs in is the account whose data shows: its
+  /// own data (and sheet) is swapped in automatically. A phone that has
+  /// never had an account asks once whose data is already on it.
+  Future<void> _useSignedInAccount(String email) async {
+    final accounts = ref.read(accountsServiceProvider);
+    try {
+      if (!accounts.hasAccounts) {
+        final previous = ref
+            .read(appSettingsServiceProvider)
+            .previousSignedInEmail
+            ?.trim()
+            .toLowerCase();
+        final hasData = ref.read(appSettingsServiceProvider).spreadsheetId != null;
+        if (!hasData || previous == null || previous == email) {
+          await accounts.adoptCurrentData(email);
+          if (mounted) setState(() => _switchingAccount = false);
+          return;
+        }
+        final mine = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Whose data is on this phone?'),
+            content: Text(
+              'The workouts already here came from $previous. You just '
+              'signed in as $email.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text('Keep it for $previous, start $email empty'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text('It is $email\'s'),
+              ),
+            ],
+          ),
+        );
+        if (mine == true) {
+          await accounts.adoptCurrentData(email);
+          if (mounted) setState(() => _switchingAccount = false);
+          return;
+        }
+        await accounts.adoptCurrentData(previous);
+      }
+      final dbFile = await accounts.create(email);
+      await AppBootstrap.restart(dbFile);
+    } catch (_) {
+      if (mounted) setState(() => _switchingAccount = false);
+    }
+  }
 
   // Set by a home-screen-widget tap (cold start via
   // `initiallyLaunchedFromHomeWidget`, or while already running via the
@@ -274,19 +327,20 @@ class _RootScreenState extends ConsumerState<_RootScreen>
       }
       // The data on screen belongs to one account; a different Google
       // account signed in must never read or write its sheet.
-      final expected = ref.watch(accountsServiceProvider).activeEmail;
       final signedIn = authState.account?.email.trim().toLowerCase();
-      if (expected != null &&
-          expected.isNotEmpty &&
-          signedIn != null &&
-          signedIn != expected) {
-        if (!_signedOutWrongAccount) {
-          _signedOutWrongAccount = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            ref.read(authStateProvider.notifier).signOut();
-          });
+      if (signedIn != null && signedIn.isNotEmpty) {
+        final accounts = ref.watch(accountsServiceProvider);
+        if (accounts.activeEmail != signedIn) {
+          if (!_switchingAccount) {
+            _switchingAccount = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _useSignedInAccount(signedIn);
+            });
+          }
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
-        return const SignInScreen();
       }
     }
 
@@ -294,6 +348,7 @@ class _RootScreenState extends ConsumerState<_RootScreen>
       _migrationAttempted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _runMigrationIfNeeded();
+        ref.read(autoSyncProvider).startPeriodic();
       });
     }
 

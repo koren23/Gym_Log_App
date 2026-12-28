@@ -16,6 +16,24 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.5.1',
+    date: '2026-12-28',
+    changes: [
+      'Fixed two phones not matching: "Sync now" used an old copy of the '
+          'sheet, so changes from your other phone never showed up. It now '
+          'reads the sheet fresh and also shares your plans and settings. '
+          'Settings shows "Synced just now" or the real reason it failed.',
+      'Deleting a workout now finds it by its id and is remembered until '
+          'the sheet confirms, instead of being lost if the connection '
+          'failed or the other phone had moved rows. Saving a workout also '
+          'reloads the sheet first.',
+      'The app checks the sheet about once a minute while open and a few '
+          'seconds after you delete, save or change a plan.',
+      'No more switching accounts by hand: whichever Google account you '
+          'sign in with, its own data shows. The Accounts screen is gone.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.5.0',
     date: '2026-12-28',
     changes: [
