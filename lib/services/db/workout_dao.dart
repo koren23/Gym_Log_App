@@ -282,6 +282,22 @@ class WorkoutDao {
     return workoutVisitFromRow(visitRow: visitRow, entries: entries);
   }
 
+  /// (visitId, isoYear) of every real visit already in step with the sheet
+  /// (pushed, with a sheet row) — the ones a sheet-side delete should remove
+  /// here too.
+  Future<List<(String, int)>> syncedVisitKeys() async {
+    final rows = await _db.db.query(
+      'workout_visits',
+      columns: ['visit_id', 'iso_year'],
+      where:
+          'deleted_at IS NULL AND is_synthetic = 0 AND needs_sheet_push = 0 '
+          'AND sheet_meta_row_index IS NOT NULL',
+    );
+    return [
+      for (final r in rows) (r['visit_id'] as String, r['iso_year'] as int),
+    ];
+  }
+
   Future<void> softDelete(String visitId) async {
     await _db.db.update(
       'workout_visits',

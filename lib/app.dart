@@ -6,7 +6,9 @@ import 'package:home_widget/home_widget.dart';
 
 import 'core/app_page_route.dart';
 import 'core/color_utils.dart';
+import 'providers/accounts_providers.dart';
 import 'providers/auth_providers.dart';
+import 'providers/auto_sync_provider.dart';
 import 'providers/db_providers.dart';
 import 'providers/local_history_providers.dart';
 import 'providers/settings_providers.dart';
@@ -88,7 +90,8 @@ class _RootScreen extends ConsumerStatefulWidget {
   ConsumerState<_RootScreen> createState() => _RootScreenState();
 }
 
-class _RootScreenState extends ConsumerState<_RootScreen> {
+class _RootScreenState extends ConsumerState<_RootScreen>
+    with WidgetsBindingObserver {
   // Audited: this already does the minimal-UI silent-auth sequence
   // correctly (attemptLightweightAuthentication -> authorizationForScopes,
   // both no-UI, cache-only), exactly once on cold start, and nothing in
@@ -100,6 +103,10 @@ class _RootScreenState extends ConsumerState<_RootScreen> {
   // Don't re-investigate this as a mystery bug later.
   bool _attemptedSilentSignIn = false;
 
+  // Set once when the signed-in Google account isn't the one this phone's
+  // active account belongs to — see build.
+  bool _signedOutWrongAccount = false;
+
   // Set by a home-screen-widget tap (cold start via
   // `initiallyLaunchedFromHomeWidget`, or while already running via the
   // `widgetClicked` stream) — consumed the next time `build` reaches
@@ -110,6 +117,7 @@ class _RootScreenState extends ConsumerState<_RootScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _widgetClickSub = HomeWidget.widgetClicked.listen((uri) {
       if (uri == null || !mounted) return;
       setState(() => _pendingWidgetUri = uri);
@@ -139,8 +147,17 @@ class _RootScreenState extends ConsumerState<_RootScreen> {
     }
   }
 
+  /// Back in the foreground: pick up whatever the other phone changed.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _migrationAttempted) {
+      ref.read(autoSyncProvider).run();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _widgetClickSub?.cancel();
     super.dispose();
   }
@@ -153,7 +170,11 @@ class _RootScreenState extends ConsumerState<_RootScreen> {
 
   Future<void> _runMigrationIfNeeded() async {
     final settings = ref.read(appSettingsServiceProvider);
-    if (settings.hasMigratedToLocalDb) return;
+    if (settings.hasMigratedToLocalDb) {
+      // Every later launch: catch up with the other phone on open.
+      ref.read(autoSyncProvider).run(force: true);
+      return;
+    }
     try {
       final spreadsheetId = ref.read(spreadsheetIdProvider);
       if (spreadsheetId != null) {
@@ -248,6 +269,22 @@ class _RootScreenState extends ConsumerState<_RootScreen> {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
+        }
+        return const SignInScreen();
+      }
+      // The data on screen belongs to one account; a different Google
+      // account signed in must never read or write its sheet.
+      final expected = ref.watch(accountsServiceProvider).activeEmail;
+      final signedIn = authState.account?.email.trim().toLowerCase();
+      if (expected != null &&
+          expected.isNotEmpty &&
+          signedIn != null &&
+          signedIn != expected) {
+        if (!_signedOutWrongAccount) {
+          _signedOutWrongAccount = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            ref.read(authStateProvider.notifier).signOut();
+          });
         }
         return const SignInScreen();
       }

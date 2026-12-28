@@ -10,6 +10,7 @@ import '../../models/pending_suggestion.dart';
 import '../../models/personal_record.dart';
 import '../../models/planned_exercise.dart';
 import '../../models/recent_suggestion_record.dart';
+import '../sync/shared_state.dart';
 
 /// The Android launcher icon/label is fixed at "Koren's Gym Log" (baked
 /// into the app package) — this is just the in-app display name shown on
@@ -42,6 +43,7 @@ class AppSettingsService {
   static const _kPlanEnabledDayIds = 'plan_enabled_day_ids_v1';
   static const _kXpDecaySince = 'xp_decay_since_v1';
   static const _kLastLeagueName = 'last_league_name_v1';
+  static const _kSharedTimes = 'shared_state_times_v1';
   static const _kAskedNotificationPermission =
       'asked_notification_permission_v1';
   static const _kPendingSuggestions = 'pending_suggestions_v1';
@@ -238,23 +240,29 @@ class AppSettingsService {
   Set<String> get temporaryDayIds =>
       (_prefs.getStringList(_kTemporaryDayIds) ?? const []).toSet();
 
-  Future<void> setTemporaryDayIds(Set<String> ids) =>
-      _prefs.setStringList(_kTemporaryDayIds, ids.toList());
+  Future<void> setTemporaryDayIds(Set<String> ids) async {
+    await _prefs.setStringList(_kTemporaryDayIds, ids.toList());
+    await _stamp(kSharedTempDays);
+  }
 
   /// Pre-planned workouts per workout-day id (exercises, sets, rep
   /// range, optional weight). Local-only.
   Map<String, List<PlannedExercise>> get workoutPlans =>
       decodeWorkoutPlans(_prefs.getString(_kWorkoutPlans));
 
-  Future<void> setWorkoutPlans(Map<String, List<PlannedExercise>> plans) =>
-      _prefs.setString(_kWorkoutPlans, encodeWorkoutPlans(plans));
+  Future<void> setWorkoutPlans(Map<String, List<PlannedExercise>> plans) async {
+    await _prefs.setString(_kWorkoutPlans, encodeWorkoutPlans(plans));
+    await _stamp(kSharedPlans);
+  }
 
   /// Workout days whose plan the Log page is following (the toggle).
   Set<String> get planEnabledDayIds =>
       (_prefs.getStringList(_kPlanEnabledDayIds) ?? const []).toSet();
 
-  Future<void> setPlanEnabledDayIds(Set<String> ids) =>
-      _prefs.setStringList(_kPlanEnabledDayIds, ids.toList());
+  Future<void> setPlanEnabledDayIds(Set<String> ids) async {
+    await _prefs.setStringList(_kPlanEnabledDayIds, ids.toList());
+    await _stamp(kSharedPlanDays);
+  }
 
   /// When missed-week XP loss started counting — the first time this is
   /// read (i.e. the v5.0.0 install), never moved afterward, so old gaps in
@@ -271,8 +279,95 @@ class AppSettingsService {
   /// first check, which then stores silently instead of notifying.
   String? get lastLeagueName => _prefs.getString(_kLastLeagueName);
 
-  Future<void> setLastLeagueName(String name) =>
-      _prefs.setString(_kLastLeagueName, name);
+  Future<void> setLastLeagueName(String name) async {
+    await _prefs.setString(_kLastLeagueName, name);
+    await _stamp(kSharedLeague);
+  }
+
+  // --- Settings shared between phones (see sync/shared_state.dart) ---
+
+  Map<String, String> get _sharedTimes {
+    try {
+      final decoded = jsonDecode(_prefs.getString(_kSharedTimes) ?? '{}');
+      return {
+        for (final e in (decoded as Map).entries) '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Records that [key] was just changed on this phone.
+  Future<void> _stamp(String key, [DateTime? at]) async {
+    final times = _sharedTimes;
+    times[key] = (at ?? DateTime.now()).toUtc().toIso8601String();
+    await _prefs.setString(_kSharedTimes, jsonEncode(times));
+  }
+
+  /// This phone's current value of every shared setting, with the time it
+  /// last changed here (never changed on this phone = the epoch, so any
+  /// edit made elsewhere wins).
+  Map<String, SharedItem> get sharedItems {
+    final times = _sharedTimes;
+    DateTime timeOf(String key) =>
+        DateTime.tryParse(times[key] ?? '') ?? DateTime.utc(1970);
+    final planDays = planEnabledDayIds.toList()..sort();
+    final tempDays = temporaryDayIds.toList()..sort();
+    return {
+      kSharedPlans: SharedItem(
+        encodeWorkoutPlans(workoutPlans),
+        timeOf(kSharedPlans),
+      ),
+      kSharedPlanDays: SharedItem(jsonEncode(planDays), timeOf(kSharedPlanDays)),
+      kSharedTempDays: SharedItem(jsonEncode(tempDays), timeOf(kSharedTempDays)),
+      kSharedDefaults: SharedItem(
+        jsonEncode([
+          defaultRepRangeLow,
+          defaultRepRangeHigh,
+          defaultSetCount,
+        ]),
+        timeOf(kSharedDefaults),
+      ),
+      kSharedXpSince: SharedItem(
+        xpDecaySince.toIso8601String(),
+        timeOf(kSharedXpSince),
+      ),
+      if (lastLeagueName != null)
+        kSharedLeague: SharedItem(lastLeagueName!, timeOf(kSharedLeague)),
+    };
+  }
+
+  /// Writes a value that arrived from the sheet, keeping its own time.
+  Future<void> applySharedItem(String key, SharedItem item) async {
+    try {
+      switch (key) {
+        case kSharedPlans:
+          await _prefs.setString(_kWorkoutPlans, item.value);
+        case kSharedPlanDays:
+          await _prefs.setStringList(_kPlanEnabledDayIds, [
+            for (final v in jsonDecode(item.value) as List) '$v',
+          ]);
+        case kSharedTempDays:
+          await _prefs.setStringList(_kTemporaryDayIds, [
+            for (final v in jsonDecode(item.value) as List) '$v',
+          ]);
+        case kSharedDefaults:
+          final v = (jsonDecode(item.value) as List).cast<num>();
+          await _prefs.setInt(_kDefaultRepRangeLow, v[0].toInt());
+          await _prefs.setInt(_kDefaultRepRangeHigh, v[1].toInt());
+          await _prefs.setInt(_kDefaultSetCount, v[2].toInt());
+        case kSharedXpSince:
+          await _prefs.setString(_kXpDecaySince, item.value);
+        case kSharedLeague:
+          await _prefs.setString(_kLastLeagueName, item.value);
+        default:
+          return;
+      }
+      await _stamp(key, item.time);
+    } catch (_) {
+      // A value this version can't read is ignored, never crashes a sync.
+    }
+  }
 
   /// Whether the Android 13+ notification permission prompt was already
   /// shown once — never re-prompted after that.
@@ -371,12 +466,20 @@ class AppSettingsService {
   int get defaultSetCount =>
       _prefs.getInt(_kDefaultSetCount) ?? kDefaultSetCount;
 
-  Future<void> setDefaultRepRangeLow(int value) =>
-      _prefs.setInt(_kDefaultRepRangeLow, value);
-  Future<void> setDefaultRepRangeHigh(int value) =>
-      _prefs.setInt(_kDefaultRepRangeHigh, value);
-  Future<void> setDefaultSetCount(int value) =>
-      _prefs.setInt(_kDefaultSetCount, value);
+  Future<void> setDefaultRepRangeLow(int value) async {
+    await _prefs.setInt(_kDefaultRepRangeLow, value);
+    await _stamp(kSharedDefaults);
+  }
+
+  Future<void> setDefaultRepRangeHigh(int value) async {
+    await _prefs.setInt(_kDefaultRepRangeHigh, value);
+    await _stamp(kSharedDefaults);
+  }
+
+  Future<void> setDefaultSetCount(int value) async {
+    await _prefs.setInt(_kDefaultSetCount, value);
+    await _stamp(kSharedDefaults);
+  }
 
   /// Guards the one-time Push/Pull/Legs/Full Body seed done in `main()`
   /// before the local `workout_day_defs` table has any rows — set before

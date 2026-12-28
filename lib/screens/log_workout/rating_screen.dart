@@ -6,6 +6,7 @@ import '../../core/app_page_route.dart';
 import '../../models/exercise_note.dart';
 import '../../models/rating_relevance.dart';
 import '../../models/workout_visit.dart';
+import '../../providers/auto_sync_provider.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/sheet_data_providers.dart';
 import '../../widgets/app_snack_bar.dart';
@@ -51,6 +52,9 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
     // The visit is now either synced or safely queued for retry — either
     // way the log-workout draft it came from is no longer needed.
     await ref.read(appSettingsServiceProvider).clearWorkoutDraft();
+
+    // Quietly share this save (and any changed plans) with the other phone.
+    ref.read(autoSyncProvider).run();
 
     if (!mounted) return;
     setState(() => _saving = false);

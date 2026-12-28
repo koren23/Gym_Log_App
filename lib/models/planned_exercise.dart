@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../core/constants/muscle_groups.dart';
+
 /// One exercise in a pre-planned workout: how many sets, a rep range (never
 /// a fixed rep count), and an optional target weight.
 class PlannedExercise {
@@ -85,17 +87,60 @@ class PlannedExercise {
   int get hashCode => Object.hash(name, sets, repLow, repHigh, weight);
 }
 
-/// The first planned exercise that isn't ticked yet and is still a known
-/// exercise (one that was deleted since planning is skipped), or null when
-/// the whole plan is ticked. Ticked means ticked: with or without data.
+/// Which done exercise fills which plan slot (slot -> done name).
+///
+/// First, an exercise fills the slot with its own name. Then every exercise
+/// left over fills the first still-open slot with the same muscle group, in
+/// plan order, so swapping the planned lat pulldown for a lat pulldown
+/// machine still counts as that slot. [groupOf] gives an exercise's muscle
+/// group; without it only exact names match.
+Map<PlannedExercise, String> matchPlanSlots(
+  List<PlannedExercise> plan,
+  Iterable<String> done, {
+  MuscleGroup? Function(String name)? groupOf,
+}) {
+  final doneNames = done.toSet().toList();
+  final filled = <PlannedExercise, String>{};
+  final used = <String>{};
+  for (final name in doneNames) {
+    for (final slot in plan) {
+      if (slot.name == name && !filled.containsKey(slot)) {
+        filled[slot] = name;
+        used.add(name);
+        break;
+      }
+    }
+  }
+  if (groupOf == null) return filled;
+  for (final name in doneNames) {
+    if (used.contains(name)) continue;
+    final group = groupOf(name);
+    if (group == null) continue;
+    for (final slot in plan) {
+      if (filled.containsKey(slot)) continue;
+      if (groupOf(slot.name) == group) {
+        filled[slot] = name;
+        used.add(name);
+        break;
+      }
+    }
+  }
+  return filled;
+}
+
+/// The first plan slot still open and still a known exercise (one deleted
+/// since planning is skipped), or null when every slot is filled. A slot is
+/// filled by ticking its exercise or a swap for it ([matchPlanSlots]) —
+/// with or without data.
 PlannedExercise? nextPlannedExercise(
   List<PlannedExercise> plan,
   Iterable<String> ticked, {
   Set<String>? knownNames,
+  MuscleGroup? Function(String name)? groupOf,
 }) {
-  final tickedSet = ticked.toSet();
+  final filled = matchPlanSlots(plan, ticked, groupOf: groupOf);
   for (final p in plan) {
-    if (tickedSet.contains(p.name)) continue;
+    if (filled.containsKey(p)) continue;
     if (knownNames != null && !knownNames.contains(p.name)) continue;
     return p;
   }

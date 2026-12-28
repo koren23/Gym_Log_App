@@ -15,6 +15,25 @@ class AppDatabase {
 
   static Future<AppDatabase>? _opening;
 
+  /// Which database file [open] uses — one per account (see
+  /// `AccountsService`). Set before the first [open] and by [switchTo].
+  static String fileName = 'gym_tracker.db';
+
+  /// Closes the open database (if any) and makes the next [open] use
+  /// [newFileName]. Used when switching accounts.
+  static Future<void> switchTo(String newFileName) async {
+    final opening = _opening;
+    _opening = null;
+    fileName = newFileName;
+    if (opening != null) {
+      try {
+        await (await opening).db.close();
+      } catch (_) {
+        // Already closed — nothing to do.
+      }
+    }
+  }
+
   /// Safe to call repeatedly — returns the same instance once opened.
   static Future<AppDatabase> open() {
     return _opening ??= _openNew();
@@ -24,10 +43,10 @@ class AppDatabase {
     final factory = resolveDatabaseFactory();
     String path;
     if (kIsWeb) {
-      path = 'gym_tracker.db';
+      path = fileName;
     } else {
       final dir = await factory.getDatabasesPath();
-      path = p.join(dir, 'gym_tracker.db');
+      path = p.join(dir, fileName);
     }
 
     final db = await factory.openDatabase(

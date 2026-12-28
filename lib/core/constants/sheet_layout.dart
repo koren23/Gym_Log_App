@@ -88,6 +88,10 @@ const List<String> kBodyWeightTabColumns = ['date', 'weightKg'];
 /// text never has to be escaped against that cell's delimiter scheme.
 const String kNotesTabName = 'Notes';
 
+/// Settings shared between phones on the same account (key, value,
+/// updatedAt) — see `services/sync/shared_state.dart`.
+const String kAppStateTabName = 'AppState';
+
 /// Column order for the Notes tab. [setIndex] is blank for an
 /// exercise-level note (as opposed to a note on one specific set).
 const List<String> kNotesTabColumns = [

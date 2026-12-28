@@ -16,6 +16,30 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.5.0',
+    date: '2026-12-28',
+    changes: [
+      'Three ratings: after you rate a workout you see your rating, the '
+          'app\'s rating and the overall (their average). The app rates in '
+          'half stars from improvement on recent sessions, plan goals, new '
+          'PRs and doing your usual amount, with a short reason line.',
+      'Plan mode counts a swap: if you do a different exercise for the same '
+          'muscle (a lat pulldown machine instead of the planned lat '
+          'pulldown) it fills that plan slot, and the next suggestion moves '
+          'on.',
+      'Two phones, one account: the app now syncs on its own when it opens, '
+          'when you come back to it and after you save. A workout deleted or '
+          'edited on one phone follows to the other. Plans, plan toggles, '
+          'temporary days, default sets and reps, the XP start date and your '
+          'league are shared too (newest change wins).',
+      'Accounts (Settings): add several Google accounts on one phone, each '
+          'with its own data, and switch between them. The first time, you '
+          'say which account the data already on the phone belongs to. '
+          'Removing an account only hides it; add it back to get it all '
+          'back.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.4.1',
     date: '2026-12-27',
     changes: [

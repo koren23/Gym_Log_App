@@ -615,6 +615,9 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
         activePlan,
         _checked,
         knownNames: {for (final e in allExercises) e.name},
+        // A swap (lat pulldown machine for lat pulldown) fills the slot of
+        // the same muscle, so the suggestion moves on to the next open one.
+        groupOf: (name) => _muscleGroupOf(name, allExercises, muscleByName),
       )?.name;
     } else {
       fresh =

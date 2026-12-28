@@ -12,6 +12,7 @@ import '../../models/rating_relevance.dart';
 import '../../models/workout_day_def.dart';
 import '../../models/workout_visit.dart';
 import '../../models/year_sheet_data.dart';
+import '../sync/shared_state.dart';
 import 'sheet_parser.dart';
 import 'sheet_writer.dart';
 
@@ -457,6 +458,60 @@ class SheetsRepository {
         ),
         _spreadsheetId,
       );
+      return const Result.ok(null);
+    } catch (e, st) {
+      return Result.err(e, st);
+    }
+  }
+
+  /// Reads the `AppState` tab (settings shared between phones). A missing
+  /// tab simply reads as empty.
+  Future<Result<Map<String, SharedItem>>> loadAppState() async {
+    try {
+      final response = await _api.spreadsheets.values.get(
+        _spreadsheetId,
+        "'$kAppStateTabName'!A1:C50",
+      );
+      final rows = [
+        for (final r in response.values ?? const <List<Object?>>[])
+          List<Object?>.from(r),
+      ];
+      return Result.ok(decodeSharedRows(rows));
+    } catch (e, st) {
+      return Result.err(e, st);
+    }
+  }
+
+  /// Writes every shared setting to the `AppState` tab, creating the tab
+  /// the first time.
+  Future<Result<void>> saveAppState(Map<String, SharedItem> items) async {
+    final body = ValueRange(values: encodeSharedRows(items));
+    Future<void> write() => _api.spreadsheets.values
+        .update(
+          body,
+          _spreadsheetId,
+          "'$kAppStateTabName'!A1:C${items.length + 1}",
+          valueInputOption: 'RAW',
+        )
+        .then((_) {});
+    try {
+      try {
+        await write();
+      } catch (_) {
+        await _api.spreadsheets.batchUpdate(
+          BatchUpdateSpreadsheetRequest(
+            requests: [
+              Request(
+                addSheet: AddSheetRequest(
+                  properties: SheetProperties(title: kAppStateTabName),
+                ),
+              ),
+            ],
+          ),
+          _spreadsheetId,
+        );
+        await write();
+      }
       return const Result.ok(null);
     } catch (e, st) {
       return Result.err(e, st);

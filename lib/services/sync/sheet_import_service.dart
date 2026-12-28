@@ -121,8 +121,14 @@ class SheetImportService {
     final years = snapshot.yearData.values.toList()
       ..sort((a, b) => a.year.compareTo(b.year));
 
+    // A visit edited on this phone but not yet pushed is newer than the
+    // sheet's copy — keep it, it goes up on the next push.
+    final pending = (await workoutDao.visitIdsNeedingSheetPush()).toSet();
+    final synced = await workoutDao.syncedVisitKeys();
+
     for (final year in years) {
       for (final meta in year.metaRows) {
+        if (pending.contains(meta.visitId)) continue;
         final visit = await _visitFromMetaRow(year, meta, exerciseByNameLower);
         await workoutDao.replaceVisit(
           visit,
@@ -132,11 +138,37 @@ class SheetImportService {
         );
       }
 
+      await _removeVisitsDeletedElsewhere(year, synced);
+
       if (year.format == MatrixTabFormat.currentGrouped) {
         await _importCurrentGroupedSynthetic(year, workoutDays);
       } else {
         await _importLegacySynthetic(year);
       }
+    }
+  }
+
+  /// A workout deleted on another phone is gone from the sheet; drop it
+  /// here too. Only visits already in step with the sheet are considered, a
+  /// year whose sheet data came back empty is never trusted, and a pass
+  /// that would remove more than half of a year is refused as suspicious.
+  Future<void> _removeVisitsDeletedElsewhere(
+    YearSheetData year,
+    List<(String, int)> synced,
+  ) async {
+    if (year.metaRows.isEmpty) return;
+    final onSheet = {for (final m in year.metaRows) m.visitId};
+    final local = [
+      for (final (id, y) in synced)
+        if (y == year.year) id,
+    ];
+    final gone = [
+      for (final id in local)
+        if (!onSheet.contains(id)) id,
+    ];
+    if (gone.isEmpty || gone.length * 2 > local.length) return;
+    for (final id in gone) {
+      await workoutDao.softDelete(id);
     }
   }
 

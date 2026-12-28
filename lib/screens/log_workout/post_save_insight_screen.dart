@@ -9,9 +9,12 @@ import '../../providers/analysis_providers.dart';
 import '../../providers/local_history_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/sheet_data_providers.dart';
+import '../../models/planned_exercise.dart';
+import '../../services/analysis/app_rating.dart';
 import '../../services/analysis/stats_engine.dart';
 import '../../services/analysis/xp_engine.dart';
 import '../../widgets/insight_summary.dart';
+import '../../widgets/star_rating_display.dart';
 import '../root/main_shell.dart';
 
 /// Shown right after a workout is published: a short, skimmable summary
@@ -51,6 +54,7 @@ class PostSaveInsightScreen extends ConsumerWidget {
           );
 
     WorkoutXpBreakdown? xpBreakdown;
+    AppRating? appRating;
     if (visits != null) {
       final realEntries = buildHistoryEntries(visits)
           .where((e) => !e.isSynthetic)
@@ -63,6 +67,23 @@ class PostSaveInsightScreen extends ConsumerWidget {
         }
       }
       if (thisEntry != null) {
+        final dayId = visit.workoutDayId;
+        final followed = dayId != null &&
+            ref.watch(planEnabledDayIdsProvider).contains(dayId);
+        final plan = followed
+            ? (ref.watch(workoutPlansProvider)[dayId] ??
+                  const <PlannedExercise>[])
+            : const <PlannedExercise>[];
+        final byName = {
+          for (final e in exercises) e.name.toLowerCase(): e.muscleGroup,
+        };
+        appRating = computeAppRating(
+          visit: thisEntry,
+          realEntries: realEntries,
+          prHistory: prsByExercise(realEntries),
+          plan: plan,
+          groupOf: (name) => byName[name.toLowerCase()],
+        );
         final allVisitDates = buildHistoryEntries(visits)
             .map((e) => e.date)
             .toList();
@@ -89,6 +110,10 @@ class PostSaveInsightScreen extends ConsumerWidget {
                       'Nice work — ${visit.entries.length} exercise${visit.entries.length == 1 ? '' : 's'} logged 💪',
                       style: theme.textTheme.titleMedium,
                     ),
+                    if (visit.rating != null && appRating != null) ...[
+                      const SizedBox(height: 12),
+                      _RatingsCard(mine: visit.rating!, app: appRating),
+                    ],
                     if (xpBreakdown != null) ...[
                       const SizedBox(height: 12),
                       _XpEarnedCard(breakdown: xpBreakdown),
@@ -163,6 +188,68 @@ class _XpEarnedCard extends StatelessWidget {
                   ],
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Your rating, the app's rating and the overall (their average).
+class _RatingsCard extends StatelessWidget {
+  const _RatingsCard({required this.mine, required this.app});
+
+  final double mine;
+  final AppRating app;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget row(String label, double? stars, {bool bold = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: bold
+                  ? theme.textTheme.titleMedium
+                  : theme.textTheme.bodyLarge,
+            ),
+          ),
+          if (stars == null)
+            Text('—', style: theme.textTheme.bodyLarge)
+          else ...[
+            StarRatingDisplay(value: stars),
+            const SizedBox(width: 8),
+            Text(
+              stars.toStringAsFixed(1),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: bold ? FontWeight.bold : null,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row('My rating', mine),
+            row('App rating', app.stars),
+            const Divider(),
+            row('Overall', overallRating(mine, app), bold: true),
+            const SizedBox(height: 4),
+            Text(
+              app.reasonLine,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),
