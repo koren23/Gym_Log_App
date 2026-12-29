@@ -45,6 +45,10 @@ class AppSettingsService {
   static const _kLastLeagueName = 'last_league_name_v1';
   static const _kSharedTimes = 'shared_state_times_v1';
   static const _kPendingVisitDeletes = 'pending_visit_deletes_v1';
+  static const _kPendingDayDeletes = 'pending_day_deletes_v1';
+  static const _kPendingDayUpdates = 'pending_day_updates_v1';
+  static const _kPendingWeightDeletes = 'pending_weight_deletes_v1';
+  static const _kExerciseTombstones = 'exercise_tombstones_v1';
   static const _kAskedNotificationPermission =
       'asked_notification_permission_v1';
   static const _kPendingSuggestions = 'pending_suggestions_v1';
@@ -333,6 +337,70 @@ class AppSettingsService {
       ? _prefs.remove(_kPendingVisitDeletes)
       : _prefs.setStringList(_kPendingVisitDeletes, ids);
 
+  Future<void> _setList(String key, List<String> v) =>
+      v.isEmpty ? _prefs.remove(key) : _prefs.setStringList(key, v);
+
+  /// Workout days deleted / edited here, still to be written to the sheet.
+  List<String> get pendingDayDeletes =>
+      _prefs.getStringList(_kPendingDayDeletes) ?? const [];
+  Future<void> setPendingDayDeletes(List<String> v) =>
+      _setList(_kPendingDayDeletes, v);
+  List<String> get pendingDayUpdates =>
+      _prefs.getStringList(_kPendingDayUpdates) ?? const [];
+  Future<void> setPendingDayUpdates(List<String> v) =>
+      _setList(_kPendingDayUpdates, v);
+
+  /// Body weight dates (yyyy-MM-dd) deleted here, still to leave the sheet.
+  List<String> get pendingWeightDeletes =>
+      _prefs.getStringList(_kPendingWeightDeletes) ?? const [];
+  Future<void> setPendingWeightDeletes(List<String> v) =>
+      _setList(_kPendingWeightDeletes, v);
+
+  /// Exercises deleted (or added back) on any phone: lower-case name ->
+  /// `[isoTime, deleted]`. Shared between phones so a delete reaches them
+  /// all, and a later re-add wins over the delete.
+  Map<String, List<Object>> get exerciseTombstones {
+    try {
+      final decoded = jsonDecode(_prefs.getString(_kExerciseTombstones) ?? '{}');
+      return {
+        for (final e in (decoded as Map).entries)
+          '${e.key}': List<Object>.from(e.value as List),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _markExercise(String name, bool deleted) async {
+    final map = exerciseTombstones;
+    map[name.toLowerCase()] = [
+      DateTime.now().toUtc().toIso8601String(),
+      deleted,
+    ];
+    await _prefs.setString(_kExerciseTombstones, jsonEncode(map));
+    await _stamp(kSharedTombstones);
+  }
+
+  Future<void> markExerciseDeleted(String name) => _markExercise(name, true);
+  Future<void> markExerciseRestored(String name) => _markExercise(name, false);
+
+  /// Names whose latest word is "deleted".
+  Set<String> get deletedExerciseNames => {
+    for (final e in exerciseTombstones.entries)
+      if (e.value.length > 1 && e.value[1] == true) e.key,
+  };
+
+  /// Records the time a newer day order arrived from the sheet.
+  Future<void> adoptDayOrderTime(DateTime at) => _stamp(kSharedDayOrder, at);
+
+  /// Stamps the workout-day order as changed on this phone.
+  Future<void> markDayOrderChanged() => _stamp(kSharedDayOrder);
+
+  /// When the day order last changed here (epoch if never).
+  DateTime get dayOrderTime =>
+      DateTime.tryParse(_sharedTimes[kSharedDayOrder] ?? '') ??
+      DateTime.utc(1970);
+
   /// This phone's current value of every shared setting, with the time it
   /// last changed here (never changed on this phone = the epoch, so any
   /// edit made elsewhere wins).
@@ -363,6 +431,10 @@ class AppSettingsService {
       ),
       if (lastLeagueName != null)
         kSharedLeague: SharedItem(lastLeagueName!, timeOf(kSharedLeague)),
+      kSharedTombstones: SharedItem(
+        jsonEncode(exerciseTombstones),
+        timeOf(kSharedTombstones),
+      ),
     };
   }
 
@@ -389,6 +461,8 @@ class AppSettingsService {
           await _prefs.setString(_kXpDecaySince, item.value);
         case kSharedLeague:
           await _prefs.setString(_kLastLeagueName, item.value);
+        case kSharedTombstones:
+          await _prefs.setString(_kExerciseTombstones, item.value);
         default:
           return;
       }

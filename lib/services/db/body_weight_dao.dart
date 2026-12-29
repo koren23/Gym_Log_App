@@ -23,6 +23,16 @@ class BodyWeightDao {
     );
   }
 
+  /// Dates of entries that came from the sheet (have a sheet row).
+  Future<List<String>> syncedDates() async {
+    final rows = await _db.db.query(
+      'body_weight_entries',
+      columns: ['date'],
+      where: 'sheet_row_index IS NOT NULL',
+    );
+    return [for (final r in rows) r['date'] as String];
+  }
+
   Future<void> deleteByDate(DateTime date) async {
     await _db.db.delete(
       'body_weight_entries',

@@ -16,6 +16,23 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.6.0',
+    date: '2026-12-29',
+    changes: [
+      'Everything now follows you between phones. Adding, editing, '
+          'reordering or deleting a workout day, deleting a body weight '
+          'entry and deleting an exercise all reach your other phone. '
+          'Before, a delete was sent once and, if it failed or the rows had '
+          'moved, never arrived; now it is remembered and retried, and '
+          'found by name or id instead of a row number.',
+      'Deleted workout days, exercises and weights no longer come back '
+          'from the sheet on the next sync.',
+      'Switch account (Settings): your saved Google accounts with the sheet '
+          'each one opens. Pick an account and the app opens the sheet and '
+          'data saved for that account.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.5.1',
     date: '2026-12-28',
     changes: [

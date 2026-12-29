@@ -22,6 +22,7 @@ import '../services/sync/pending_sync_queue.dart';
 import 'auth_providers.dart';
 import 'db_providers.dart';
 import 'local_history_providers.dart';
+import '../services/sync/sheet_import_service.dart';
 import 'auto_sync_provider.dart';
 import 'settings_providers.dart';
 
@@ -679,23 +680,130 @@ class SnapshotNotifier extends AsyncNotifier<SnapshotState> {
     await ref.read(bodyWeightDaoProvider).deleteByDate(entry.date);
     ref.invalidate(localBodyWeightProvider);
 
-    final current = state.value;
-    if (current == null) return true;
+    if (ref.read(spreadsheetIdProvider) == null) return true;
+    final settings = ref.read(appSettingsServiceProvider);
+    final key = entry.date.toIso8601String().split('T').first;
+    await settings.setPendingWeightDeletes({
+      ...settings.pendingWeightDeletes,
+      key,
+    }.toList());
     try {
-      if (entry.rowIndex < 0) return true;
-      final repository = await ref.read(sheetsRepositoryProvider.future);
-      final gridId = current.snapshot.gridIdsByTabName[kBodyWeightTabName];
-      if (gridId == null) return true;
-
-      final result = await repository.deleteBodyWeightEntry(
-        rowIndex: entry.rowIndex,
-        bodyWeightGridId: gridId,
-      );
-      if (result.isOk) await refresh();
+      await flushPendingWeightDeletes();
     } catch (_) {
-      // Best-effort sheet mirror — the local delete above already succeeded.
+      // Still remembered — the next sync tries again.
     }
+    ref.read(autoSyncProvider).kick();
     return true;
+  }
+
+  /// Removes body weight entries deleted here from the sheet, located by
+  /// date in a fresh copy (never by a remembered row number).
+  Future<void> flushPendingWeightDeletes() async {
+    final settings = ref.read(appSettingsServiceProvider);
+    final dates = settings.pendingWeightDeletes;
+    if (dates.isEmpty) return;
+    final repository = await ref.read(sheetsRepositoryProvider.future);
+    await refresh();
+    final remaining = <String>[];
+    try {
+      for (final date in dates) {
+        final current = state.value;
+        final gridId = current?.snapshot.gridIdsByTabName[kBodyWeightTabName];
+        if (current == null || gridId == null) {
+          remaining.add(date);
+          continue;
+        }
+        BodyWeightEntry? onSheet;
+        for (final e in current.snapshot.bodyWeightEntries) {
+          if (e.date.toIso8601String().split('T').first == date) onSheet = e;
+        }
+        if (onSheet == null || onSheet.rowIndex < 0) continue;
+        final result = await repository.deleteBodyWeightEntry(
+          rowIndex: onSheet.rowIndex,
+          bodyWeightGridId: gridId,
+        );
+        if (result.isErr) {
+          remaining.add(date);
+          continue;
+        }
+        await refresh();
+      }
+    } finally {
+      await settings.setPendingWeightDeletes(remaining);
+    }
+  }
+
+  /// Sends every workout-day delete and edit made here that the sheet
+  /// hasn't confirmed, locating rows by id in a fresh copy.
+  Future<void> flushPendingDayChanges() async {
+    final settings = ref.read(appSettingsServiceProvider);
+    final deletes = settings.pendingDayDeletes;
+    final updates = settings.pendingDayUpdates;
+    if (deletes.isEmpty && updates.isEmpty) return;
+    final repository = await ref.read(sheetsRepositoryProvider.future);
+    await refresh();
+    final queue = ref.read(pendingSyncQueueProvider);
+
+    final remainingDeletes = <String>[];
+    final remainingUpdates = <String>[];
+    try {
+      for (final id in deletes) {
+        await queue.cancelPendingWorkoutDay(id);
+        final current = state.value;
+        final gridId = current?.snapshot.gridIdsByTabName[kWorkoutDaysTabName];
+        if (current == null) {
+          remainingDeletes.add(id);
+          continue;
+        }
+        WorkoutDayDef? onSheet;
+        for (final d in current.snapshot.workoutDayDefs) {
+          if (d.id == id) onSheet = d;
+        }
+        if (onSheet?.sheetRowIndex == null || gridId == null) continue;
+        final result = await repository.deleteWorkoutDay(
+          rowIndex: onSheet!.sheetRowIndex!,
+          workoutDaysGridId: gridId,
+        );
+        if (result.isErr) {
+          remainingDeletes.add(id);
+          continue;
+        }
+        await refresh();
+      }
+      for (final id in updates) {
+        if (deletes.contains(id)) continue;
+        final current = state.value;
+        WorkoutDayDef? local;
+        for (final d in ref.read(workoutDayDefsProvider)) {
+          if (d.id == id) local = d;
+        }
+        if (local == null) continue;
+        if (current == null) {
+          remainingUpdates.add(id);
+          continue;
+        }
+        WorkoutDayDef? onSheet;
+        for (final d in current.snapshot.workoutDayDefs) {
+          if (d.id == id) onSheet = d;
+        }
+        // Not on the sheet yet: the queued add carries the new values.
+        if (onSheet?.sheetRowIndex == null) continue;
+        final result = await repository.updateWorkoutDay(
+          WorkoutDayDef(
+            id: local.id,
+            label: local.label,
+            muscleGroups: local.muscleGroups,
+            legacyDay: local.legacyDay,
+            sheetRowIndex: onSheet!.sheetRowIndex,
+            sortOrder: local.sortOrder,
+          ),
+        );
+        if (result.isErr) remainingUpdates.add(id);
+      }
+    } finally {
+      await settings.setPendingDayDeletes(remainingDeletes);
+      await settings.setPendingDayUpdates(remainingUpdates);
+    }
   }
 
   /// Adds a brand-new exercise. Local DB first — always succeeds, with no
@@ -705,6 +813,7 @@ class SnapshotNotifier extends AsyncNotifier<SnapshotState> {
   /// "Exercises" reference tab.
   Future<void> addExercise(Exercise exercise) async {
     await ref.read(exerciseDaoProvider).insert(exercise);
+    await ref.read(appSettingsServiceProvider).markExerciseRestored(exercise.name);
     ref.invalidate(localExercisesProvider);
 
     try {
@@ -1122,6 +1231,11 @@ class SnapshotNotifier extends AsyncNotifier<SnapshotState> {
   Future<bool> deleteExercise(Exercise exercise) async {
     await ref.read(exerciseDaoProvider).softDelete(exercise.name);
     ref.invalidate(localExercisesProvider);
+    // Tell every phone, not only this one: the sheet may still list the
+    // exercise under older years.
+    await ref
+        .read(appSettingsServiceProvider)
+        .markExerciseDeleted(exercise.name);
 
     final current = state.value;
     if (current == null) return true;
@@ -1593,9 +1707,20 @@ class SnapshotNotifier extends AsyncNotifier<SnapshotState> {
   /// during the v3.0.0 upgrade migration.
   Future<void> importFromSheet() async {
     final current = await future;
+    final settings = ref.read(appSettingsServiceProvider);
     await ref
         .read(sheetImportServiceProvider)
-        .importAndReconcile(current.snapshot);
+        .importAndReconcile(
+          current.snapshot,
+          guards: ImportGuards(
+            skipDayIds: {
+              ...settings.pendingDayUpdates,
+              ...settings.pendingDayDeletes,
+            },
+            skipExerciseNames: settings.deletedExerciseNames,
+            skipWeightDates: settings.pendingWeightDeletes.toSet(),
+          ),
+        );
     ref.invalidate(localVisitsProvider);
     ref.invalidate(localExercisesProvider);
     ref.invalidate(localBodyWeightProvider);

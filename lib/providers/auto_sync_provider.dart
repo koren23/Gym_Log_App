@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/result.dart';
+import '../services/settings/app_settings_service.dart';
+import 'db_providers.dart';
+import 'local_history_providers.dart';
 import '../services/sync/shared_state.dart';
 import 'settings_providers.dart';
 import 'sheet_data_providers.dart';
@@ -94,6 +98,8 @@ class AutoSync {
     try {
       final snapshot = _ref.read(snapshotProvider.notifier);
       await snapshot.flushPendingDeletes();
+      await snapshot.flushPendingDayChanges();
+      await snapshot.flushPendingWeightDeletes();
       await snapshot.retryPendingSyncs();
       await snapshot.importFromSheet();
       await _syncSharedState();
@@ -116,6 +122,19 @@ class AutoSync {
     return error;
   }
 
+  /// Exercises deleted on any phone disappear here too.
+  Future<void> _applyExerciseDeletes(AppSettingsService settings) async {
+    final dao = _ref.read(exerciseDaoProvider);
+    var changed = false;
+    for (final name in settings.deletedExerciseNames) {
+      if (await dao.getByName(name) != null) {
+        await dao.softDelete(name);
+        changed = true;
+      }
+    }
+    if (changed) _ref.invalidate(localExercisesProvider);
+  }
+
   Future<void> _syncSharedState() async {
     final repository = await _ref.read(sheetsRepositoryProvider.future);
     final settings = _ref.read(appSettingsServiceProvider);
@@ -131,10 +150,31 @@ class AutoSync {
         if (!'$error'.contains('Unable to parse range')) throw error;
     }
 
-    final merge = mergeSharedState(settings.sharedItems, remote);
+    final dayDao = _ref.read(workoutDayDaoProvider);
+    final localItems = {
+      ...settings.sharedItems,
+      kSharedDayOrder: SharedItem(
+        jsonEncode([for (final d in await dayDao.getAll()) d.id]),
+        settings.dayOrderTime,
+      ),
+    };
+    final merge = mergeSharedState(localItems, remote);
     for (final e in merge.applyLocally.entries) {
+      if (e.key == kSharedDayOrder) {
+        try {
+          await dayDao.applyOrder([
+            for (final id in jsonDecode(e.value.value) as List) '$id',
+          ]);
+          await settings.adoptDayOrderTime(e.value.time);
+          await _ref.read(workoutDayDefsProvider.notifier).reloadFromDb();
+        } catch (_) {
+          // An order this version can't read is ignored.
+        }
+        continue;
+      }
       await settings.applySharedItem(e.key, e.value);
     }
+    await _applyExerciseDeletes(settings);
     if (merge.applyLocally.isNotEmpty) {
       _ref.invalidate(workoutPlansProvider);
       _ref.invalidate(planEnabledDayIdsProvider);

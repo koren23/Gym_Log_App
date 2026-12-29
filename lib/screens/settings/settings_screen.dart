@@ -16,6 +16,7 @@ import '../../services/db/default_exercise_data_seeder.dart';
 import '../../services/settings/app_settings_service.dart';
 import '../../widgets/app_snack_bar.dart';
 import '../onboarding/sheet_url_entry_screen.dart';
+import 'accounts_screen.dart';
 import 'add_workout_day_dialog.dart';
 import 'algorithms_info_screen.dart';
 import 'changelog_screen.dart';
@@ -388,6 +389,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ListTile(
                 title: const Text('Signed in as'),
                 subtitle: Text(authState.account?.email ?? 'Not signed in'),
+              ),
+              ListTile(
+                title: const Text('Switch account'),
+                subtitle: const Text('Each account opens its own sheet'),
+                leading: const Icon(Icons.manage_accounts_outlined),
+                onTap: () => Navigator.of(context).push(
+                  AppPageRoute(builder: (_) => const AccountsScreen()),
+                ),
               ),
               ListTile(
                 title: const Text('Spreadsheet'),

@@ -48,10 +48,48 @@ void main() {
     expect(m.applyLocally.keys, [kSharedXpSince]);
   });
 
+  tombstoneTests();
+
   test('rows round-trip and bad rows are skipped', () {
     final rows = encodeSharedRows({'plans': SharedItem('{"a":1}', t1)});
     expect(decodeSharedRows(rows)['plans']!.value, '{"a":1}');
     expect(decodeSharedRows(rows)['plans']!.time, t1);
     expect(decodeSharedRows([['only-key'], []]), isEmpty);
+  });
+}
+
+void tombstoneTests() {
+  final t1 = DateTime.utc(2026, 1, 1);
+  final t2 = DateTime.utc(2026, 1, 2);
+
+  test('exercise deletes from both phones are kept, newest word per name', () {
+    final m = mergeSharedState(
+      {
+        kSharedTombstones: SharedItem(
+          '{"curl":["2026-01-01T00:00:00.000Z",true]}',
+          t1,
+        ),
+      },
+      {
+        kSharedTombstones: SharedItem(
+          '{"curl":["2026-01-02T00:00:00.000Z",false],'
+          '"fly":["2026-01-02T00:00:00.000Z",true]}',
+          t2,
+        ),
+      },
+    );
+    final merged = m.merged[kSharedTombstones]!.value;
+    expect(merged, contains('"curl":["2026-01-02T00:00:00.000Z",false]'));
+    expect(merged, contains('"fly":["2026-01-02T00:00:00.000Z",true]'));
+    expect(m.applyLocally.keys, [kSharedTombstones]);
+  });
+
+  test('nothing to apply when this phone already knows everything', () {
+    final item = SharedItem('{"a":["2026-01-01T00:00:00.000Z",true]}', t1);
+    final m = mergeSharedState(
+      {kSharedTombstones: item},
+      {kSharedTombstones: item},
+    );
+    expect(m.applyLocally, isEmpty);
   });
 }

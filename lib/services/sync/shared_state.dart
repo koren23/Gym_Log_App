@@ -5,12 +5,16 @@
 /// draft stay on each phone.
 library;
 
+import 'dart:convert';
+
 const String kSharedPlans = 'plans';
 const String kSharedPlanDays = 'planDays';
 const String kSharedTempDays = 'tempDays';
 const String kSharedDefaults = 'defaults';
 const String kSharedXpSince = 'xpSince';
 const String kSharedLeague = 'league';
+const String kSharedTombstones = 'exerciseTombstones';
+const String kSharedDayOrder = 'dayOrder';
 
 /// One shared setting: its value as text and when it was last changed.
 class SharedItem {
@@ -62,6 +66,13 @@ SharedMerge mergeSharedState(
       merged[key] = r.time.isAfter(l.time) ? r : l;
       continue;
     }
+    if (key == kSharedTombstones) {
+      final union = _unionTombstones(l.value, r.value);
+      final time = l.time.isAfter(r.time) ? l.time : r.time;
+      merged[key] = SharedItem(union, time);
+      if (union != l.value) apply[key] = SharedItem(union, time);
+      continue;
+    }
     if (key == kSharedXpSince) {
       final lt = DateTime.tryParse(l.value);
       final rt = DateTime.tryParse(r.value);
@@ -82,6 +93,35 @@ SharedMerge mergeSharedState(
     }
   }
   return SharedMerge(merged: merged, applyLocally: apply);
+}
+
+/// Per exercise name, the newest `[isoTime, deleted]` of the two sides.
+String _unionTombstones(String a, String b) {
+  Map<String, List<dynamic>> parse(String raw) {
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          '${e.key}': List<dynamic>.from(e.value as List),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  final out = parse(a);
+  for (final e in parse(b).entries) {
+    final mine = out[e.key];
+    final theirs = DateTime.tryParse('${e.value.first}');
+    final mineTime = mine == null ? null : DateTime.tryParse('${mine.first}');
+    if (mine == null ||
+        (theirs != null && (mineTime == null || theirs.isAfter(mineTime)))) {
+      out[e.key] = e.value;
+    }
+  }
+  final sorted = Map.fromEntries(
+    out.entries.toList()..sort((x, y) => x.key.compareTo(y.key)),
+  );
+  return jsonEncode(sorted);
 }
 
 /// Sheet rows (key, value, ISO time) -> items; malformed rows are skipped.

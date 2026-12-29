@@ -26,6 +26,25 @@ import '../sheets/sheets_repository.dart';
 /// verbatim from the old `buildHistoryEntries` — so the analysis layer can
 /// read everything straight from the local DB with no per-render matrix
 /// parsing left.
+/// Things this phone changed but hasn't sent to the sheet yet. The import
+/// must not undo them (see [SheetImportService.importAndReconcile]).
+class ImportGuards {
+  const ImportGuards({
+    this.skipDayIds = const {},
+    this.skipExerciseNames = const {},
+    this.skipWeightDates = const {},
+  });
+
+  /// Workout days with an unsent edit or delete.
+  final Set<String> skipDayIds;
+
+  /// Lower-case names of exercises deleted anywhere.
+  final Set<String> skipExerciseNames;
+
+  /// Body weight dates (yyyy-MM-dd) with an unsent delete.
+  final Set<String> skipWeightDates;
+}
+
 class SheetImportService {
   SheetImportService({
     required this.exerciseDao,
@@ -41,13 +60,46 @@ class SheetImportService {
   final BodyWeightDao bodyWeightDao;
   final ExerciseNoteDao exerciseNoteDao;
 
-  Future<void> importAndReconcile(SpreadsheetSnapshot snapshot) async {
-    final exerciseByNameLower = await _importExercises(snapshot);
+  Future<void> importAndReconcile(
+    SpreadsheetSnapshot snapshot, {
+    ImportGuards guards = const ImportGuards(),
+  }) async {
+    final exerciseByNameLower = await _importExercises(
+      snapshot,
+      skipNames: guards.skipExerciseNames,
+    );
     final workoutDays = mergeDuplicateWorkoutDays(snapshot.workoutDayDefs);
-    await workoutDayDao.upsertAll(workoutDays);
+    await workoutDayDao.mergeFromSheet(
+      workoutDays,
+      skipIds: guards.skipDayIds,
+    );
+    await _removeDaysDeletedElsewhere(snapshot, workoutDays);
     await _importVisits(snapshot, exerciseByNameLower, workoutDays);
-    await _importBodyWeight(snapshot);
+    await _importBodyWeight(snapshot, guards.skipWeightDates);
     await _importNotes(snapshot);
+  }
+
+  /// A workout day removed on another phone is gone from the `WorkoutDays`
+  /// tab; drop it here too. Only days that came from the sheet are
+  /// considered, an empty tab is never trusted, and removing more than half
+  /// of them at once is refused as suspicious.
+  Future<void> _removeDaysDeletedElsewhere(
+    SpreadsheetSnapshot snapshot,
+    List<WorkoutDayDef> onSheetDays,
+  ) async {
+    if (!snapshot.classifiedTabs.hasWorkoutDaysTab || onSheetDays.isEmpty) {
+      return;
+    }
+    final onSheet = {for (final d in onSheetDays) d.id};
+    final synced = await workoutDayDao.syncedIds();
+    final gone = [
+      for (final id in synced)
+        if (!onSheet.contains(id)) id,
+    ];
+    if (gone.isEmpty || gone.length * 2 > synced.length) return;
+    for (final id in gone) {
+      await workoutDayDao.softDelete(id);
+    }
   }
 
   /// Upserts every exercise from every loaded year, ascending — a later
@@ -63,8 +115,9 @@ class SheetImportService {
   /// sheet-only name (never logged, only present on the Exercises tab)
   /// inserts fresh rather than being dropped.
   Future<Map<String, Exercise>> _importExercises(
-    SpreadsheetSnapshot snapshot,
-  ) async {
+    SpreadsheetSnapshot snapshot, {
+    Set<String> skipNames = const {},
+  }) async {
     final byNameLower = <String, Exercise>{};
     final years = snapshot.yearData.values.toList()
       ..sort((a, b) => a.year.compareTo(b.year));
@@ -108,6 +161,9 @@ class SheetImportService {
     }
 
     for (final exercise in resolved.values) {
+      // Deleted on some phone: the sheet may still list it under an older
+      // year, but it must not come back.
+      if (skipNames.contains(exercise.name.toLowerCase())) continue;
       await exerciseDao.upsert(exercise);
     }
     return resolved;
@@ -432,9 +488,28 @@ class SheetImportService {
     return null;
   }
 
-  Future<void> _importBodyWeight(SpreadsheetSnapshot snapshot) async {
+  Future<void> _importBodyWeight(
+    SpreadsheetSnapshot snapshot,
+    Set<String> skipDates,
+  ) async {
+    String key(DateTime d) => d.toIso8601String().split('T').first;
     for (final entry in snapshot.bodyWeightEntries) {
+      if (skipDates.contains(key(entry.date))) continue;
       await bodyWeightDao.upsert(entry);
+    }
+    // Entries removed on another phone are gone from the sheet.
+    if (!snapshot.classifiedTabs.hasBodyWeightTab) return;
+    final onSheet = {for (final e in snapshot.bodyWeightEntries) key(e.date)};
+    final synced = await bodyWeightDao.syncedDates();
+    final gone = [
+      for (final d in synced)
+        if (!onSheet.contains(d)) d,
+    ];
+    if (gone.isEmpty || (gone.length > 1 && gone.length * 2 > synced.length)) {
+      return;
+    }
+    for (final d in gone) {
+      await bodyWeightDao.deleteByDate(DateTime.parse(d));
     }
   }
 

@@ -51,4 +51,31 @@ void main() {
     await settings.rememberSignIn('b@x.com');
     expect(settings.previousSignedInEmail, 'a@x.com');
   });
+
+  test('pending day and weight changes are remembered', () async {
+    await settings.setPendingDayDeletes(['d1']);
+    await settings.setPendingDayUpdates(['d2']);
+    await settings.setPendingWeightDeletes(['2026-01-02']);
+    expect(settings.pendingDayDeletes, ['d1']);
+    expect(settings.pendingDayUpdates, ['d2']);
+    expect(settings.pendingWeightDeletes, ['2026-01-02']);
+    await settings.setPendingDayDeletes([]);
+    expect(settings.pendingDayDeletes, isEmpty);
+  });
+
+  test('a deleted exercise is remembered until it is added back', () async {
+    var kicks = 0;
+    settings.onSharedChanged = () => kicks++;
+    await settings.markExerciseDeleted('Curl');
+    expect(settings.deletedExerciseNames, {'curl'});
+    expect(kicks, 1);
+    await settings.markExerciseRestored('curl');
+    expect(settings.deletedExerciseNames, isEmpty);
+  });
+
+  test('the day order is stamped when it changes here', () async {
+    expect(settings.dayOrderTime, DateTime.utc(1970));
+    await settings.markDayOrderChanged();
+    expect(settings.dayOrderTime.isAfter(DateTime.utc(2000)), isTrue);
+  });
 }

@@ -11,6 +11,7 @@ import '../models/workout_defaults.dart';
 import '../services/settings/app_settings_service.dart';
 import '../services/sync/pending_sync_queue.dart';
 import 'db_providers.dart';
+import 'auto_sync_provider.dart';
 import 'sheet_data_providers.dart';
 
 /// Overridden in `main.dart` after `AppSettingsService.create()` resolves,
@@ -166,6 +167,7 @@ class WorkoutDayDefsNotifier extends Notifier<List<WorkoutDayDef>> {
     } catch (_) {
       // Best-effort sheet mirror — the local save above already succeeded.
     }
+    ref.read(autoSyncProvider).kick();
   }
 
   /// Genuinely edits an existing day's label/muscle set in place (as
@@ -196,11 +198,18 @@ class WorkoutDayDefsNotifier extends Notifier<List<WorkoutDayDef>> {
     );
     await ref.read(workoutDayDaoProvider).upsert(updated);
     state = [for (final d in state) d.id == id ? updated : d];
+    // Remembered until the sheet confirms it (found by id, not row number).
+    final settings = ref.read(appSettingsServiceProvider);
+    await settings.setPendingDayUpdates({
+      ...settings.pendingDayUpdates,
+      id,
+    }.toList());
     try {
-      await ref.read(snapshotProvider.notifier).updateWorkoutDayOnSheet(updated);
+      await ref.read(snapshotProvider.notifier).flushPendingDayChanges();
     } catch (_) {
-      // Best-effort sheet mirror — the local save above already succeeded.
+      // Still remembered — the next sync tries again.
     }
+    ref.read(autoSyncProvider).kick();
   }
 
   /// Replaces the in-memory list from the DB directly — called once, right
@@ -233,6 +242,7 @@ class WorkoutDayDefsNotifier extends Notifier<List<WorkoutDayDef>> {
     ];
     state = reindexed;
     await ref.read(workoutDayDaoProvider).reorder(reindexed);
+    await ref.read(appSettingsServiceProvider).markDayOrderChanged();
   }
 
   Future<void> removeCustomDay(String id) async {
@@ -246,11 +256,21 @@ class WorkoutDayDefsNotifier extends Notifier<List<WorkoutDayDef>> {
     if (def == null) return;
     await ref.read(workoutDayDaoProvider).softDelete(id);
     state = state.where((d) => d.id != id).toList();
+    final settings = ref.read(appSettingsServiceProvider);
+    await settings.setPendingDayUpdates([
+      for (final u in settings.pendingDayUpdates)
+        if (u != id) u,
+    ]);
+    await settings.setPendingDayDeletes({
+      ...settings.pendingDayDeletes,
+      id,
+    }.toList());
     try {
-      await ref.read(snapshotProvider.notifier).removeWorkoutDayFromSheet(def);
+      await ref.read(snapshotProvider.notifier).flushPendingDayChanges();
     } catch (_) {
-      // Best-effort sheet mirror — the local delete above already succeeded.
+      // Still remembered — the next sync tries again.
     }
+    ref.read(autoSyncProvider).kick();
   }
 }
 
