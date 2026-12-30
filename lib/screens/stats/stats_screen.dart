@@ -21,6 +21,7 @@ import '../../services/settings/app_settings_service.dart';
 import '../../widgets/barbell_progress_bar.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_skeleton.dart';
+import '../../widgets/muscle_map.dart';
 import '../../widgets/streak_color.dart';
 
 import 'trophy_room_screen.dart';
@@ -126,6 +127,10 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     );
 
     final zoneScores = zoneCurrentLevelScores(
+      realEntries: realEntries,
+      exercisesByName: exercisesByName,
+    );
+    final muscleLevels = muscleCurrentLevelScores(
       realEntries: realEntries,
       exercisesByName: exercisesByName,
     );
@@ -414,6 +419,20 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
             icon: Icons.accessibility_new,
             accentColor: theme.colorScheme.secondary,
             children: [
+              MuscleMapPanel(
+                colors: {
+                  for (final e in muscleLevels.entries)
+                    e.key: muscleLevelColor(e.value),
+                },
+                legend: const [
+                  MuscleLegendItem(kLevelNone, 'Not trained'),
+                  MuscleLegendItem(kLevelLow, 'Below your usual'),
+                  MuscleLegendItem(kLevelNear, 'Near your usual'),
+                  MuscleLegendItem(kLevelGood, 'At or above'),
+                ],
+                caption: 'Last 4 weeks compared with your own average',
+              ),
+              const SizedBox(height: 12),
               for (final zone in BodyZone.values)
                 _ZoneScoreRow(
                   label: kBodyZoneLabels[zone]!,

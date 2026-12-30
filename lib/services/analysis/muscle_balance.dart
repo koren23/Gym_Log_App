@@ -117,6 +117,42 @@ Map<BodyZone, double> zoneCurrentLevelScores({
   };
 }
 
+/// Same "current level" idea as [zoneCurrentLevelScores] for each single
+/// muscle: its last-4-weeks average weekly volume against its own lifetime
+/// average weekly volume (`1.0` = right at your usual, `0` = nothing
+/// recently or ever), clamped to `[0, 2]`.
+Map<MuscleGroup, double> muscleCurrentLevelScores({
+  required List<HistoryEntry> realEntries,
+  required Map<String, Exercise> exercisesByName,
+  DateTime? now,
+}) {
+  final today = now ?? DateTime.now();
+  if (realEntries.isEmpty) return const {};
+  final earliest = realEntries
+      .map((e) => e.date)
+      .reduce((a, b) => a.isBefore(b) ? a : b);
+  final totalWeeks = (today.difference(earliest).inDays / 7).clamp(
+    1.0,
+    double.infinity,
+  );
+  final lifetime = muscleVolumeTotals(
+    realEntries: realEntries,
+    exercisesByName: exercisesByName,
+  );
+  final recent = muscleVolumeTotalsSince(
+    realEntries: realEntries,
+    exercisesByName: exercisesByName,
+    since: today.subtract(const Duration(days: 28)),
+  );
+  return {
+    for (final e in lifetime.entries)
+      e.key: _scoreZone(
+        recentWeeklyVolume: (recent[e.key] ?? 0) / 4,
+        lifetimeWeeklyVolume: e.value / totalWeeks,
+      ),
+  };
+}
+
 double _scoreZone({
   required double recentWeeklyVolume,
   required double lifetimeWeeklyVolume,

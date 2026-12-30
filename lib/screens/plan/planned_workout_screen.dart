@@ -11,6 +11,7 @@ import '../../models/workout_day_def.dart';
 import '../../providers/analysis_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/sheet_data_providers.dart';
+import '../../widgets/muscle_targets_expander.dart';
 
 /// Where you pre-plan a workout day: which exercises, how many sets, a rep
 /// range (not exact reps) and an optional target weight. With "Follow my
@@ -48,6 +49,9 @@ class PlannedWorkoutScreen extends ConsumerWidget {
               ),
             )
           : ReorderableListView(
+              header: MuscleTargetsExpander(
+                exerciseNames: [for (final p in plan) p.name],
+              ),
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
               buildDefaultDragHandles: false,
               onReorder: (oldIndex, newIndex) {

@@ -16,6 +16,21 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.7.0',
+    date: '2026-12-30',
+    changes: [
+      'Body map: a front and back figure shows which muscles a workout '
+          'targets. Primary muscles are red, secondary yellow and the rest '
+          'grey. Open "Muscles targeted" in Log workout (it follows the '
+          'exercises you tick), on the plan page, after you save a workout '
+          'and on any workout in History.',
+      'Stats: the Muscle balance card now has the body map too, coloured by '
+          'how each muscle did in the last 4 weeks compared with your own '
+          'average (grey not trained, red below, yellow near, green at or '
+          'above).',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.6.0',
     date: '2026-12-29',
     changes: [

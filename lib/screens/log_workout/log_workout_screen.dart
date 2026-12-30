@@ -30,6 +30,7 @@ import '../../providers/sheet_data_providers.dart';
 import '../../widgets/app_snack_bar.dart';
 import '../../widgets/exercise_tile.dart';
 import '../history/edit_visit_screen.dart';
+import '../../widgets/muscle_targets_expander.dart';
 import '../plan/planned_workout_screen.dart';
 import 'add_new_exercise_dialog.dart';
 import 'last_workout_insight_screen.dart';
@@ -934,6 +935,10 @@ class _LogWorkoutScreenState extends ConsumerState<LogWorkoutScreen> {
                               onPressed: _pickDate,
                             ),
                           ),
+                        ),
+                        MuscleTargetsExpander(
+                          exerciseNames: _checked,
+                          fallbackPrimary: day.muscleGroups,
                         ),
                         _PlanBar(day: day, onToggled: _onPlanToggled),
                         Padding(

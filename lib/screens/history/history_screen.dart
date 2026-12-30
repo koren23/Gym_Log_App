@@ -11,6 +11,7 @@ import '../../providers/analysis_providers.dart';
 import '../../providers/local_history_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/sheet_data_providers.dart';
+import '../../widgets/muscle_targets_expander.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_skeleton.dart';
 import 'edit_visit_screen.dart';
@@ -422,6 +423,8 @@ class _EntryDetail extends ConsumerWidget {
             ],
           ],
         ),
+        if (!entry.isSynthetic || entry.exerciseNames.isNotEmpty)
+          MuscleTargetsExpander(exerciseNames: entry.exerciseNames),
         const SizedBox(height: 4),
         if (entry.metaRow.ratingRelevance == RatingRelevance.unrelated)
           Padding(

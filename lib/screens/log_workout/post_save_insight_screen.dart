@@ -14,6 +14,7 @@ import '../../services/analysis/app_rating.dart';
 import '../../services/analysis/stats_engine.dart';
 import '../../services/analysis/xp_engine.dart';
 import '../../widgets/insight_summary.dart';
+import '../../widgets/muscle_targets_expander.dart';
 import '../../widgets/star_rating_display.dart';
 import '../root/main_shell.dart';
 
@@ -109,6 +110,12 @@ class PostSaveInsightScreen extends ConsumerWidget {
                     Text(
                       'Nice work — ${visit.entries.length} exercise${visit.entries.length == 1 ? '' : 's'} logged 💪',
                       style: theme.textTheme.titleMedium,
+                    ),
+                    MuscleTargetsExpander(
+                      exerciseNames: [
+                        for (final e in visit.entries) e.exercise.name,
+                      ],
+                      initiallyExpanded: true,
                     ),
                     if (visit.rating != null && appRating != null) ...[
                       const SizedBox(height: 12),
