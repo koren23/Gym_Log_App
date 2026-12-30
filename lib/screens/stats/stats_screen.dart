@@ -239,7 +239,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
               Row(
                 children: [
                   Text(
-                    '${tier.icon} ${tier.name}',
+                    '${tier.icon} ${leagueLabel(xp)}',
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -747,7 +747,9 @@ class _LeagueBarLabels extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              '${_xpFormat.format(next.minXp - xp)} XP to ${next.name}',
+              '${_xpFormat.format(next.minXp - xp)} XP to ${next.name}'
+              ' · ${_xpFormat.format(xpToNextDivision(xp)!)} to the next '
+              'division',
               textAlign: TextAlign.center,
               style: small?.copyWith(fontWeight: FontWeight.w600),
             ),
@@ -914,7 +916,7 @@ class _LeagueLadderRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        tier.name,
+                        isCurrent ? leagueLabel(xp) : tier.name,
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),

@@ -16,6 +16,19 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.8.0',
+    date: '2026-12-30',
+    changes: [
+      'More competitive leagues: seven new ones above Immortal (Celestial, '
+          'Ascendant, Eternal, Apex, Transcendent, Godlike and Omnipotent), '
+          'so there is always another rung to climb. Your current league '
+          'does not change.',
+      'Divisions: every league is split into three, III, II and I, like '
+          '"Gold II". They show on the League card and the ladder, and the '
+          'card tells you how much XP the next division needs.',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.7.0',
     date: '2026-12-30',
     changes: [

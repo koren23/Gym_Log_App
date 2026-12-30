@@ -396,8 +396,53 @@ const List<XpTier> kXpTiers = [
   XpTier('Mythic', '🐉', 23000, 28000),
   XpTier('Titan', '⚡', 28000, 34000),
   XpTier('Olympian', '🔱', 34000, 42000),
-  XpTier('Immortal', '♾️', 42000, null),
+  XpTier('Immortal', '♾️', 42000, 52000),
+  XpTier('Celestial', '🌟', 52000, 64000),
+  XpTier('Ascendant', '🌌', 64000, 78000),
+  XpTier('Eternal', '☄️', 78000, 94000),
+  XpTier('Apex', '🏔️', 94000, 112000),
+  XpTier('Transcendent', '🪐', 112000, 135000),
+  XpTier('Godlike', '🌠', 135000, 160000),
+  XpTier('Omnipotent', '🔆', 160000, null),
 ];
+
+/// Division inside the current league: 3 (just arrived), 2, then 1 (about to
+/// move up), each a third of the league's XP range — like "Gold III" up to
+/// "Gold I". Null in the top league, which has no range.
+int? tierDivision(int xp) {
+  final tier = xpTierFor(xp);
+  if (tier.maxXp == null) return null;
+  final p = xpTierProgress(xp);
+  if (p < 1 / 3) return 3;
+  if (p < 2 / 3) return 2;
+  return 1;
+}
+
+/// "Gold II" for [xp]; just "Omnipotent" in the top league.
+String leagueLabel(int xp) {
+  final division = tierDivision(xp);
+  final name = xpTierFor(xp).name;
+  return switch (division) {
+    3 => '$name III',
+    2 => '$name II',
+    1 => '$name I',
+    _ => name,
+  };
+}
+
+/// XP still needed to reach the next division (or league), or null in the
+/// top league.
+int? xpToNextDivision(int xp) {
+  final tier = xpTierFor(xp);
+  final max = tier.maxXp;
+  if (max == null) return null;
+  final third = (max - tier.minXp) / 3;
+  for (var i = 1; i <= 3; i++) {
+    final edge = (tier.minXp + third * i).ceil();
+    if (xp < edge) return edge - xp;
+  }
+  return max - xp;
+}
 
 /// The tier right above [tier], or null for the top tier.
 XpTier? nextTierAfter(XpTier tier) {
