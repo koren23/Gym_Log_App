@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/constants/muscle_groups.dart';
+import 'muscle_art_data.dart';
 
 /// Colours of the body map, matching the usual "primary / secondary /
 /// untargeted" training diagrams.
@@ -12,11 +15,52 @@ const Color kMuscleUntargeted = Color(0xFF3B3B3B);
 const Color _kBodyFill = Color(0xFF1B1B1B);
 const Color _kBodyOutline = Color(0xFF7C7C7C);
 
+/// The illustrated body: one base picture per view plus one transparent
+/// layer per muscle, loaded once from `assets/body/` and tinted on draw.
+class _MuscleArt {
+  _MuscleArt(this.base, this.layers);
+
+  final Map<String, ui.Image> base;
+
+  /// view -> muscle name -> layer picture.
+  final Map<String, Map<String, ui.Image>> layers;
+
+  static Future<_MuscleArt?>? _loading;
+
+  static Future<_MuscleArt?> load() => _loading ??= _loadNew();
+
+  static Future<ui.Image> _decode(String path) async {
+    final data = await rootBundle.load(path);
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    return (await codec.getNextFrame()).image;
+  }
+
+  static Future<_MuscleArt?> _loadNew() async {
+    try {
+      final base = <String, ui.Image>{};
+      final layers = <String, Map<String, ui.Image>>{};
+      for (final view in kMuscleArtRects.keys) {
+        base[view] = await _decode('assets/body/${view}_base.png');
+        layers[view] = {
+          for (final name in kMuscleArtRects[view]!.keys)
+            name: await _decode('assets/body/${view}_$name.png'),
+        };
+      }
+      return _MuscleArt(base, layers);
+    } catch (_) {
+      return null; // falls back to the drawn figure
+    }
+  }
+}
+
+const double _kArtGap = 24;
+const double _kArtTotalWidth = kMuscleArtWidth * 2 + _kArtGap;
+
 /// Front and back view of a body with every muscle group painted in the
 /// colour given for it in [colors]; muscles not in the map are drawn as
-/// [untargeted]. The art is drawn in code (no image files), so it scales to
-/// any size and stays sharp.
-class MuscleMap extends StatelessWidget {
+/// [untargeted]. Uses the illustrated art; until it has loaded (or if it
+/// can't) a simple figure drawn in code stands in.
+class MuscleMap extends StatefulWidget {
   const MuscleMap({
     super.key,
     required this.colors,
@@ -29,17 +73,109 @@ class MuscleMap extends StatelessWidget {
   final Color untargeted;
 
   @override
+  State<MuscleMap> createState() => _MuscleMapState();
+}
+
+class _MuscleMapState extends State<MuscleMap> {
+  _MuscleArt? _art;
+
+  @override
+  void initState() {
+    super.initState();
+    _MuscleArt.load().then((art) {
+      if (mounted && art != null) setState(() => _art = art);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final art = _art;
+    if (art != null) {
+      return SizedBox(
+        height: widget.height,
+        child: AspectRatio(
+          aspectRatio: _kArtTotalWidth / kMuscleArtHeight,
+          child: CustomPaint(
+            painter: _ArtPainter(art, widget.colors, widget.untargeted),
+          ),
+        ),
+      );
+    }
     return SizedBox(
-      height: height,
+      height: widget.height,
       child: AspectRatio(
         aspectRatio: _kViewWidth / _kViewHeight,
         child: CustomPaint(
-          painter: _MuscleMapPainter(colors, untargeted),
+          painter: _MuscleMapPainter(widget.colors, widget.untargeted),
         ),
       ),
     );
   }
+}
+
+class _ArtPainter extends CustomPainter {
+  _ArtPainter(this.art, this.colors, this.untargeted);
+
+  final _MuscleArt art;
+  final Map<MuscleGroup, Color> colors;
+  final Color untargeted;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.height / kMuscleArtHeight;
+    final smooth = Paint()..filterQuality = FilterQuality.high;
+    var offsetX = 0.0;
+    for (final view in const ['front', 'back']) {
+      final base = art.base[view]!;
+      canvas.drawImageRect(
+        base,
+        Rect.fromLTWH(0, 0, base.width.toDouble(), base.height.toDouble()),
+        Rect.fromLTWH(
+          offsetX * scale,
+          0,
+          kMuscleArtWidth * scale,
+          kMuscleArtHeight * scale,
+        ),
+        smooth,
+      );
+      for (final entry in kMuscleArtRects[view]!.entries) {
+        final image = art.layers[view]![entry.key]!;
+        final r = entry.value;
+        final group = MuscleGroup.values.byName(entry.key);
+        canvas.drawImageRect(
+          image,
+          Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+          Rect.fromLTWH(
+            (offsetX + r[0]) * scale,
+            r[1] * scale,
+            r[2] * scale,
+            r[3] * scale,
+          ),
+          Paint()
+            ..filterQuality = FilterQuality.high
+            ..colorFilter = ColorFilter.mode(
+              colors[group] ?? untargeted,
+              BlendMode.srcIn,
+            ),
+        );
+      }
+      offsetX += kMuscleArtWidth + _kArtGap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArtPainter old) =>
+      old.art != art ||
+      old.untargeted != untargeted ||
+      !_sameColorMaps(old.colors, colors);
+}
+
+bool _sameColorMaps(Map<MuscleGroup, Color> a, Map<MuscleGroup, Color> b) {
+  if (a.length != b.length) return false;
+  for (final e in a.entries) {
+    if (b[e.key] != e.value) return false;
+  }
+  return true;
 }
 
 const double _kViewWidth = 200;

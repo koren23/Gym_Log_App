@@ -16,6 +16,15 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> kChangelog = [
   ChangelogEntry(
+    version: '5.8.1',
+    date: '2026-12-30',
+    changes: [
+      'The body map has a proper illustrated figure now: every muscle is '
+          'its own shape on a detailed front and back view, in the same '
+          'red, yellow and grey (and the green progress colours on Stats).',
+    ],
+  ),
+  ChangelogEntry(
     version: '5.8.0',
     date: '2026-12-30',
     changes: [
